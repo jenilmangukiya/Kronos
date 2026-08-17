@@ -257,30 +257,53 @@ export class ReplayService {
     let yesterdayHigh = input.yesterdayHigh ?? 0;
     let yesterdayLow = input.yesterdayLow ?? 0;
 
-    if ((!yesterdayHigh || !yesterdayLow) && input.date) {
-      const strategy = await this.app.db.strategy.findUnique({
-        where: { id: input.strategyId },
-      });
-      if (strategy && strategy.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL") {
+    const strategy = await this.app.db.strategy.findUnique({
+      where: { id: input.strategyId },
+    });
+
+    if (strategy && strategy.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL") {
+      if (!yesterdayHigh || !yesterdayLow) {
+        if (!input.date) {
+          throw new AppError("Replay date is required to fetch yesterday's High/Low.", 400, "INVALID_INPUT");
+        }
         const rules = strategy.rules as any;
         const underlyingToken = rules?.underlyingToken;
         const exchange = rules?.underlyingExchange || "NSE";
-        if (underlyingToken) {
-          try {
-            const yesterday = await this.getYesterdayHighLow(
-              input.brokerAccountId,
-              exchange,
-              underlyingToken,
-              new Date(input.date),
-            );
-            yesterdayHigh = yesterday.high;
-            yesterdayLow = yesterday.low;
-          } catch (err) {
-            this.app.log.warn(err, `Failed to fetch yesterday's High/Low in startReplay. Using baseline fallbacks.`);
-            yesterdayHigh = 24000;
-            yesterdayLow = 23800;
-          }
+        if (!underlyingToken) {
+          throw new AppError(
+            "Strategy configuration is missing 'underlyingToken'. Cannot fetch yesterday's High/Low.",
+            400,
+            "INVALID_STRATEGY_CONFIG"
+          );
         }
+        try {
+          const yesterday = await this.getYesterdayHighLow(
+            input.brokerAccountId,
+            exchange,
+            underlyingToken,
+            new Date(input.date),
+          );
+          yesterdayHigh = yesterday.high;
+          yesterdayLow = yesterday.low;
+        } catch (err: any) {
+          this.app.log.error(err, `Failed to fetch yesterday's High/Low in startReplay.`);
+          if (err instanceof AppError) {
+            throw err;
+          }
+          throw new AppError(
+            `Failed to fetch yesterday's High/Low candle data: ${err?.message || "Unknown error"}`,
+            502,
+            "CANDLE_FETCH_ERROR"
+          );
+        }
+      }
+
+      if (!yesterdayHigh || !yesterdayLow) {
+        throw new AppError(
+          "Failed to obtain valid yesterday High and Low values for strategy.",
+          502,
+          "CANDLE_FETCH_ERROR"
+        );
       }
     }
 

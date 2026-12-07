@@ -32,6 +32,9 @@ interface ReplaySession {
   isRunning: boolean;
   speed: number;
   currentIndex: number;
+  yesterdayHigh?: number;
+  yesterdayLow?: number;
+  expiry?: string;
   candles: any[];
   logs: ReplayLog[];
   positions: ReplayPosition[];
@@ -83,6 +86,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
   };
 
   const [date, setDate] = useState(getYesterdayDateString());
+  const [expiry, setExpiry] = useState<string>("");
   const [speed, setSpeed] = useState<number>(1);
   const [session, setSession] = useState<ReplaySession | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -352,6 +356,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
         brokerAccountId,
         speed,
         date,
+        expiry: expiry.trim() || undefined,
       });
 
       // 2. Fetch Historical Candles
@@ -630,9 +635,9 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
       )}
 
       {/* Control Actions Row */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+      <div className="grid grid-cols-1 md:grid-cols-5 gap-3.5 items-end">
         {/* Date Selector */}
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <label className="text-[10px] uppercase font-extrabold text-slate-500 tracking-wider">Historical Date</label>
           <input
             type="date"
@@ -643,8 +648,28 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
           />
         </div>
 
+        {/* Expiry Selector (Optional / Auto) */}
+        <div className="space-y-1.5">
+          <div className="flex justify-between items-center">
+            <label className="text-[10px] uppercase font-extrabold text-slate-500 tracking-wider">Option Expiry</label>
+            {session?.expiry && (
+              <span className="text-[9px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.2 rounded font-extrabold">
+                {session.expiry}
+              </span>
+            )}
+          </div>
+          <input
+            type="text"
+            value={expiry}
+            placeholder="Auto (Near Expiry)"
+            disabled={isReplayRunning}
+            onChange={(e) => setExpiry(e.target.value.toUpperCase())}
+            className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono font-semibold text-slate-200 uppercase placeholder:normal-case placeholder:text-slate-600 focus:outline-none focus:border-amber-500/40 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          />
+        </div>
+
         {/* Speed Selector */}
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <label className="text-[10px] uppercase font-extrabold text-slate-500 tracking-wider">Replay Speed</label>
           <div className="flex bg-slate-900 border border-slate-800 rounded-lg p-0.5">
             {[1, 5, 10].map((s) => (

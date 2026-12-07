@@ -73,10 +73,15 @@ export interface ExecutionEnvironment {
   exitPosition(positionId: string, input: ExitPaperPositionInput): Promise<any>;
   subscribe(subscriptions: { exchangeType: number; tokens: string[] }[]): Promise<void>;
   unsubscribe(subscriptions: { exchangeType: number; tokens: string[] }[]): Promise<void>;
+  getExpiry(configuredExpiry: string): Promise<string>;
 }
 
 export class LiveExecutionEnvironment implements ExecutionEnvironment {
   readonly isReplay = false;
+
+  async getExpiry(configuredExpiry: string): Promise<string> {
+    return configuredExpiry;
+  }
 
   constructor(private readonly context: StrategyContext) {}
 
@@ -403,6 +408,11 @@ export class ReplayExecutionEnvironment implements ExecutionEnvironment {
 
   async unsubscribe(subscriptions: { exchangeType: number; tokens: string[] }[]): Promise<void> {
     // websocket unsubscribe is a no-op in replay
+  }
+
+  async getExpiry(configuredExpiry: string): Promise<string> {
+    const session = await this.getSession();
+    return session.expiry || configuredExpiry;
   }
 }
 

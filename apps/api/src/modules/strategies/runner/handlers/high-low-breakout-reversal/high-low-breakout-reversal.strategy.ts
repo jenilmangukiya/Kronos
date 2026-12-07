@@ -516,10 +516,23 @@ export class HighLowBreakoutReversalStrategy implements StrategyHandler {
 
           if (lastCandle.low < decisionCandle.low) {
             if (state.putTrack.hasEnteredTrade) return;
-            const contracts = await angelInstrumentProvider.getOptionContracts({
+            const targetExpiry = await env.getExpiry(trade.expiry);
+            let contracts = await angelInstrumentProvider.getOptionContracts({
               symbol: (context.strategy as any).symbol,
-              expiry: trade.expiry,
+              expiry: targetExpiry,
             });
+
+            if (contracts.length === 0 && env.isReplay) {
+              const activeExpiries = await angelInstrumentProvider.getOptionExpiries({
+                symbol: (context.strategy as any).symbol,
+              });
+              if (activeExpiries.length > 0 && activeExpiries[0]) {
+                contracts = await angelInstrumentProvider.getOptionContracts({
+                  symbol: (context.strategy as any).symbol,
+                  expiry: activeExpiries[0],
+                });
+              }
+            }
 
             if (contracts.length > 0) {
               const strikes = [...new Set(contracts.map(c => c.strike))].sort((a, b) => a - b);
@@ -627,13 +640,13 @@ export class HighLowBreakoutReversalStrategy implements StrategyHandler {
                 await env.addLog(`[ENTRY]\nTime: ${new Date(lastCandle.time * 1000).toISOString()}\nReason: Candle B broke Candle A low\nUnderlying: ${lastCandle.close}\nOption Entry: ₹${optionEntryPrice.toFixed(2)}`);
                 await env.addLog(`[PLAN]\n\nUnderlying:\nEntry: ${lastCandle.close}\nStop Loss: ${underlyingSL}\nTarget: ${underlyingTarget.toFixed(2)}\n\nOption:\nEntry: ₹${optionEntryPrice.toFixed(2)}\nStop Loss: ₹${optionSL.toFixed(2)}\nTarget: ₹${optionTarget.toFixed(2)}\n\nRisk: ₹${riskValue.toFixed(2)}\nReward: ₹${(rewardRatio * riskValue).toFixed(2)}\nRR: 1:${rewardRatio}`);
               } else {
-                await env.addLog(`[SKIPPED]\nReason: No PE option contract found for strike ${atmStrike} and expiry ${trade.expiry || "N/A"}. Resetting confirmation state.`);
+                await env.addLog(`[SKIPPED]\nReason: No PE option contract found for strike ${atmStrike} and expiry ${targetExpiry}. Resetting confirmation state.`);
                 state.putTrack.waitingForConfirmation = false;
                 state.putTrack.decisionCandle = null;
                 await env.updateState(state);
               }
             } else {
-              await env.addLog(`[SKIPPED]\nReason: No option contracts found for expiry ${trade.expiry || "N/A"}. Please check if the expiry has passed. Resetting confirmation state.`);
+              await env.addLog(`[SKIPPED]\nReason: No option contracts found for expiry ${targetExpiry}. Please check if the expiry has passed. Resetting confirmation state.`);
               state.putTrack.waitingForConfirmation = false;
               state.putTrack.decisionCandle = null;
               await env.updateState(state);
@@ -686,10 +699,23 @@ export class HighLowBreakoutReversalStrategy implements StrategyHandler {
 
           if (lastCandle.high > decisionCandle.high) {
             if (state.callTrack.hasEnteredTrade) return;
-            const contracts = await angelInstrumentProvider.getOptionContracts({
+            const targetExpiry = await env.getExpiry(trade.expiry);
+            let contracts = await angelInstrumentProvider.getOptionContracts({
               symbol: (context.strategy as any).symbol,
-              expiry: trade.expiry,
+              expiry: targetExpiry,
             });
+
+            if (contracts.length === 0 && env.isReplay) {
+              const activeExpiries = await angelInstrumentProvider.getOptionExpiries({
+                symbol: (context.strategy as any).symbol,
+              });
+              if (activeExpiries.length > 0 && activeExpiries[0]) {
+                contracts = await angelInstrumentProvider.getOptionContracts({
+                  symbol: (context.strategy as any).symbol,
+                  expiry: activeExpiries[0],
+                });
+              }
+            }
 
             if (contracts.length > 0) {
               const strikes = [...new Set(contracts.map(c => c.strike))].sort((a, b) => a - b);
@@ -797,13 +823,13 @@ export class HighLowBreakoutReversalStrategy implements StrategyHandler {
                 await env.addLog(`[ENTRY]\nTime: ${new Date(lastCandle.time * 1000).toISOString()}\nReason: Candle B broke Candle A high\nUnderlying: ${lastCandle.close}\nOption Entry: ₹${optionEntryPrice.toFixed(2)}`);
                 await env.addLog(`[PLAN]\n\nUnderlying:\nEntry: ${lastCandle.close}\nStop Loss: ${underlyingSL}\nTarget: ${underlyingTarget.toFixed(2)}\n\nOption:\nEntry: ₹${optionEntryPrice.toFixed(2)}\nStop Loss: ₹${optionSL.toFixed(2)}\nTarget: ₹${optionTarget.toFixed(2)}\n\nRisk: ₹${riskValue.toFixed(2)}\nReward: ₹${(rewardRatio * riskValue).toFixed(2)}\nRR: 1:${rewardRatio}`);
               } else {
-                await env.addLog(`[SKIPPED]\nReason: No CE option contract found for strike ${atmStrike} and expiry ${trade.expiry || "N/A"}. Resetting confirmation state.`);
+                await env.addLog(`[SKIPPED]\nReason: No CE option contract found for strike ${atmStrike} and expiry ${targetExpiry}. Resetting confirmation state.`);
                 state.callTrack.waitingForConfirmation = false;
                 state.callTrack.decisionCandle = null;
                 await env.updateState(state);
               }
             } else {
-              await env.addLog(`[SKIPPED]\nReason: No option contracts found for expiry ${trade.expiry || "N/A"}. Please check if the expiry has passed. Resetting confirmation state.`);
+              await env.addLog(`[SKIPPED]\nReason: No option contracts found for expiry ${targetExpiry}. Please check if the expiry has passed. Resetting confirmation state.`);
               state.callTrack.waitingForConfirmation = false;
               state.callTrack.decisionCandle = null;
               await env.updateState(state);

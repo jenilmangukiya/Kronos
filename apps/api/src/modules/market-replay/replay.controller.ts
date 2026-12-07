@@ -90,6 +90,7 @@ export async function replayRoutes(app: FastifyInstance) {
           date: z.string().optional(),
           yesterdayHigh: z.number().optional(),
           yesterdayLow: z.number().optional(),
+          expiry: z.string().optional(),
         }),
         response: {
           200: z.any(),

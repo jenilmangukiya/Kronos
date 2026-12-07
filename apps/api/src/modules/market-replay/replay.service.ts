@@ -7,6 +7,7 @@ import { angelInstrumentProvider } from "../market-data/providers/angel-instrume
 import { liveTickStore } from "../market-data/live/live-tick.store.js";
 import { strategyRegistry } from "../strategies/runner/strategy-registry.js";
 import { CreatePaperOrderInput, ExitPaperPositionInput } from "../paper-trading/types.js";
+import { getNearestExpiryDate } from "./utils/expiry-utils.js";
 
 function formatReplayTime(timestamp: number | string | null | undefined): string {
   if (!timestamp) return "";
@@ -307,6 +308,11 @@ export class ReplayService {
       }
     }
 
+    let resolvedExpiry = input.expiry?.trim();
+    if (!resolvedExpiry && input.date && strategy) {
+      resolvedExpiry = getNearestExpiryDate(new Date(input.date), strategy.symbol || "NIFTY");
+    }
+
     const session: ReplaySession = {
       id: `rep_${Math.random().toString(36).substring(2, 11)}`,
       userId,
@@ -333,6 +339,7 @@ export class ReplayService {
       shouldStep: false,
       yesterdayHigh,
       yesterdayLow,
+      expiry: resolvedExpiry,
       optionCandles: new Map(),
     };
 

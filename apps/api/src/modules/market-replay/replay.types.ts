@@ -58,6 +58,7 @@ export interface ReplaySession {
   shouldStep?: boolean;
   yesterdayHigh?: number;
   yesterdayLow?: number;
+  expiry?: string;
   optionCandles?: Map<string, ReplayCandle[]>;
 }
 
@@ -68,4 +69,5 @@ export interface StartReplayInput {
   date?: string;
   yesterdayHigh?: number;
   yesterdayLow?: number;
+  expiry?: string;
 }

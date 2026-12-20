@@ -308,30 +308,34 @@ export const useStrategyDetails = () => {
   const displayTradeTick = tradeTick || (tradeCurrentPrice !== null ? { ltp: tradeCurrentPrice } as any : null);
 
   // Map positions to inject/override LTP from WebSocket tradeTick or other fallbacks
-  const mappedPositions = positions.map((pos) => {
-    if (pos.strategyId !== id || pos.status !== "OPEN") {
-      return pos;
-    }
+  // (Skipped for multi-leg STRADDLE_AVERAGING so CE & PE positions preserve independent leg LTP/PnL)
+  const mappedPositions =
+    strategy?.strategyType === "STRADDLE_AVERAGING"
+      ? positions
+      : positions.map((pos) => {
+          if (pos.strategyId !== id || pos.status !== "OPEN") {
+            return pos;
+          }
 
-    const liveLtp = tradeCurrentPrice ?? pos.ltp;
+          const liveLtp = tradeCurrentPrice ?? pos.ltp;
 
-    if (liveLtp === undefined || liveLtp === null) {
-      return pos;
-    }
+          if (liveLtp === undefined || liveLtp === null) {
+            return pos;
+          }
 
-    // Calculate new PNL on the fly
-    const isLong = pos.side === "LONG";
-    const priceDiff = isLong ? (liveLtp - pos.avgPrice) : (pos.avgPrice - liveLtp);
-    const unrealizedPnl = priceDiff * pos.quantity;
-    const totalPnl = (pos.realizedPnl || 0) + unrealizedPnl;
+          // Calculate new PNL on the fly
+          const isLong = pos.side === "LONG";
+          const priceDiff = isLong ? (liveLtp - pos.avgPrice) : (pos.avgPrice - liveLtp);
+          const unrealizedPnl = priceDiff * pos.quantity;
+          const totalPnl = (pos.realizedPnl || 0) + unrealizedPnl;
 
-    return {
-      ...pos,
-      ltp: liveLtp,
-      unrealizedPnl,
-      totalPnl,
-    };
-  });
+          return {
+            ...pos,
+            ltp: liveLtp,
+            unrealizedPnl,
+            totalPnl,
+          };
+        });
 
   const isLoading = isStrategyLoading;
   const error = strategyError

@@ -99,6 +99,45 @@ export const StrategyTradeForm: React.FC<StrategyTradeFormProps> = ({
     { value: "PE", label: "PUT (PE)" },
   ];
 
+  const isStraddle = form.strategyType === "STRADDLE_AVERAGING";
+
+  if (isStraddle) {
+    return (
+      <div className="space-y-4">
+        <h3 className="text-base font-bold text-slate-200 border-b border-slate-800 pb-2">
+          3. Option Expiry Selection
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {isExpiriesLoading ? (
+            <div className="sm:col-span-2 flex items-center gap-2 py-4 justify-center text-slate-400 text-xs">
+              <Spinner size="sm" /> Loading option chain expiries...
+            </div>
+          ) : expiryOptions.length === 0 ? (
+            <div className="sm:col-span-2 text-amber-400 text-xs py-3 px-4 bg-amber-500/10 border border-amber-500/20 rounded-lg">
+              No option expiries available for {form.symbol}. Verify your broker session or try refreshing.
+            </div>
+          ) : (
+            <Select
+              label="Option Expiry Date"
+              value={form.tradeExpiry || ""}
+              options={[{ value: "", label: "Select Expiry" }, ...expiryOptions]}
+              onChange={(e) => onChange("tradeExpiry", e.target.value)}
+            />
+          )}
+
+          <div className="w-full">
+            <label className="block text-sm font-medium text-slate-400 mb-1.5">
+              Strike &amp; Contracts
+            </label>
+            <div className="w-full bg-slate-900/60 border border-slate-800 rounded-lg px-3.5 py-2 text-xs text-slate-400 select-none leading-relaxed">
+              Closest ATM CE &amp; PE contracts for <strong className="text-slate-200">{form.symbol}</strong> are automatically selected and locked at 09:20 IST.
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <h3 className="text-base font-bold text-slate-200 border-b border-slate-800 pb-2">

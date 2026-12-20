@@ -1,14 +1,55 @@
 import type { AngelTick } from "./types.js";
 
+export type LiveTickListener = (
+  brokerAccountId: string,
+  tick: AngelTick,
+) => void;
+
 export class LiveTickStore {
   private readonly ticks = new Map<string, AngelTick>();
+  private readonly listeners = new Set<LiveTickListener>();
 
   private getKey(brokerAccountId: string, token: string) {
     return `${brokerAccountId}:${token}`;
   }
 
-  setTick(brokerAccountId: string, tick: AngelTick) {
-    this.ticks.set(this.getKey(brokerAccountId, tick.token), tick);
+  onTick(listener: LiveTickListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  setTick(brokerAccountId: string, tick: AngelTick): boolean {
+    const key = this.getKey(brokerAccountId, tick.token);
+    const existing = this.ticks.get(key);
+
+    // Reject out-of-order ticks when both have valid exchange timestamps.
+    if (
+      existing &&
+      existing.exchangeTimestamp > 0 &&
+      tick.exchangeTimestamp > 0 &&
+      tick.exchangeTimestamp < existing.exchangeTimestamp
+    ) {
+      return false;
+    }
+
+    const normalized: AngelTick = {
+      ...tick,
+      receivedAt: tick.receivedAt ?? Date.now(),
+    };
+
+    this.ticks.set(key, normalized);
+
+    for (const listener of this.listeners) {
+      try {
+        listener(brokerAccountId, normalized);
+      } catch {
+        // Tick listeners must never crash the WebSocket ingest path.
+      }
+    }
+
+    return true;
   }
 
   getTick(brokerAccountId: string, token: string) {

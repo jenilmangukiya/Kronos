@@ -168,6 +168,8 @@ export interface StrategyRuntimeStatus {
     matched: boolean;
   } | null;
   state?: Record<string, unknown> | null;
+  straddleObservability?: any | null;
+  straddleLivePaperEnabled?: boolean;
 }
 
 export const getStrategyRuntimeStatus = async (id: string): Promise<StrategyRuntimeStatus> => {

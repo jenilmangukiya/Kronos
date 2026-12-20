@@ -7,6 +7,12 @@ import { UNDERLYING_TOKENS } from "./constants";
 import { StrategyFormValues } from "./types";
 import { CreateStrategyRequest } from "../../../services/strategies/StrategyService";
 import { getStrategyTypeConfig } from "../strategyTypes";
+import {
+  STRADDLE_DEFAULTS,
+  validateStraddleForm,
+  prefillStraddleFormValues,
+  isStraddleActiveCyclePhase,
+} from "../strategyTypes/straddleAveraging/straddleAveraging.utils";
 
 export const useStrategyCreate = () => {
   const navigate = useNavigate();
@@ -35,6 +41,12 @@ export const useStrategyCreate = () => {
     strategyType: "PRICE_BREAKOUT",
     squareOffTime: "15:15",
     rewardRatio: 3,
+    straddleEntryDropPoints: STRADDLE_DEFAULTS.entryDropPoints,
+    straddleInitialLots: STRADDLE_DEFAULTS.initialLots,
+    straddleQuantityMultiplier: STRADDLE_DEFAULTS.quantityMultiplier,
+    straddleMaxDoublings: STRADDLE_DEFAULTS.maxDoublings,
+    straddleSingleEntryTarget: STRADDLE_DEFAULTS.singleEntryTarget,
+    straddleAveragedEntryTarget: STRADDLE_DEFAULTS.averagedEntryTarget,
   });
 
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -72,13 +84,15 @@ export const useStrategyCreate = () => {
     enabled: Boolean(isOption),
   });
 
-  // Query option chain
+  const currentStrategyConfig = getStrategyTypeConfig(form.strategyType || "PRICE_BREAKOUT");
+
+  // Query option chain (skipped for dynamic ATM strategies that resolve strikes at runtime)
   const { data: optionChain, isLoading: isOptionChainLoading } = useOptionChainQuery(
     brokerAccountId,
     form.symbol,
     form.tradeExpiry || "",
     10,
-    { enabled: Boolean(brokerAccountId && isOption && form.tradeExpiry && form.strategyType !== "HIGH_LOW_BREAKOUT_REVERSAL") }
+    { enabled: Boolean(brokerAccountId && isOption && form.tradeExpiry && !currentStrategyConfig?.usesDynamicAtmOptions) }
   );
 
   const underlyingToken = UNDERLYING_TOKENS[form.symbol]?.token;
@@ -98,10 +112,29 @@ export const useStrategyCreate = () => {
     return null;
   })();
 
+  const editBlockedReason = (() => {
+    if (!isEditMode || !existingStrategy) return null;
+    if (existingStrategy.strategyType !== "STRADDLE_AVERAGING") return null;
+    if (existingStrategy.status === "RUNNING") {
+      return "This Straddle Averaging strategy is currently RUNNING. Stop the strategy before editing its configuration.";
+    }
+    const phase = existingStrategy.state?.phase;
+    if (isStraddleActiveCyclePhase(phase)) {
+      return `Cannot edit Straddle Averaging while an active cycle is in progress (phase: ${String(phase)}). Exit or reset the strategy first.`;
+    }
+    return null;
+  })();
+
   const isSubmitDisabled = (() => {
     if (!form.name || !form.name.trim()) return true;
+    if (editBlockedReason) return true;
 
     const currentStrategyType = form.strategyType || "PRICE_BREAKOUT";
+
+    if (currentStrategyType === "STRADDLE_AVERAGING") {
+      return !validateStraddleForm(form).valid;
+    }
+
     const config = getStrategyTypeConfig(currentStrategyType);
     if (config?.isFormValid && !config.isFormValid(form)) return true;
 
@@ -137,6 +170,18 @@ export const useStrategyCreate = () => {
   // Prefill form values in edit mode once strategy is loaded
   useEffect(() => {
     if (isEditMode && existingStrategy && !hasPrefilled) {
+      if (existingStrategy.strategyType === "STRADDLE_AVERAGING") {
+        const straddleValues = prefillStraddleFormValues(existingStrategy);
+        setForm((prev) => ({
+          ...prev,
+          ...straddleValues,
+        }));
+        lastSymbol.current = straddleValues.symbol;
+        lastInstrumentType.current = straddleValues.instrumentType;
+        setHasPrefilled(true);
+        return;
+      }
+
       const isOpt = existingStrategy.instrumentType === "OPTION";
       let parsedExpiry = "";
       let parsedStrike = "";
@@ -236,7 +281,51 @@ export const useStrategyCreate = () => {
       return;
     }
 
+    if (editBlockedReason) {
+      setValidationError(editBlockedReason);
+      return;
+    }
+
     const currentStrategyType = form.strategyType || "PRICE_BREAKOUT";
+
+    if (currentStrategyType === "STRADDLE_AVERAGING") {
+      const straddleValidation = validateStraddleForm(form);
+      if (!straddleValidation.valid) {
+        setValidationError(straddleValidation.firstError || "Invalid Straddle Averaging configuration");
+        return;
+      }
+
+      const config = getStrategyTypeConfig("STRADDLE_AVERAGING");
+      const body: CreateStrategyRequest = {
+        brokerAccountId,
+        name: form.name.trim(),
+        symbol: form.symbol,
+        strategyType: "STRADDLE_AVERAGING",
+        instrumentType: "OPTION",
+        mode: "PAPER",
+        rules: config?.buildRulesPayload ? config.buildRulesPayload(form) : {},
+        trade: config?.buildTradePayload ? config.buildTradePayload(form) : {},
+        risk: config?.buildRiskPayload ? config.buildRiskPayload(form) : {},
+      };
+
+      try {
+        if (isEditMode) {
+          await updateMutation.mutateAsync({ id: id!, data: body });
+          navigate(`/dashboard/strategies/${id}`);
+        } else {
+          const response = await createMutation.mutateAsync(body);
+          if (response && response.id) {
+            navigate(`/dashboard/strategies/${response.id}`);
+          } else {
+            navigate("/dashboard/strategies");
+          }
+        }
+      } catch (err: any) {
+        const serverMessage = err?.response?.data?.error?.message || err?.response?.data?.message;
+        setValidationError(serverMessage || err?.message || `Failed to ${isEditMode ? "update" : "create"} strategy`);
+      }
+      return;
+    }
 
     if (currentStrategyType !== "HIGH_LOW_BREAKOUT_REVERSAL") {
       if (form.triggerPrice <= 0) {
@@ -394,5 +483,6 @@ export const useStrategyCreate = () => {
     underlyingLtp,
     triggerPriceWarning,
     isSubmitDisabled,
+    editBlockedReason,
   };
 };

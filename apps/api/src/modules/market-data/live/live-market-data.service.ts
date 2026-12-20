@@ -5,6 +5,11 @@ import { AngelWebSocketClient } from "./angel-websocket.client.js";
 import { liveTickStore } from "./live-tick.store.js";
 import type { AngelSubscribeToken } from "./types.js";
 
+export type BrokerReconnectListener = (
+  brokerAccountId: string,
+  reconnectedAtMs: number,
+) => void | Promise<void>;
+
 interface LiveClientSession {
   userId: string;
   brokerAccountId: string;
@@ -15,6 +20,7 @@ interface LiveClientSession {
 
 class LiveMarketDataService {
   private readonly sessions = new Map<string, LiveClientSession>();
+  private readonly reconnectListeners = new Set<BrokerReconnectListener>();
 
   private readonly inactiveTimeoutMs = 30 * 60 * 1000;
   private cleanupInterval: NodeJS.Timeout | null = null;
@@ -42,6 +48,49 @@ class LiveMarketDataService {
       clearInterval(this.cleanupInterval);
       this.cleanupInterval = null;
     }
+  }
+
+  onReconnect(listener: BrokerReconnectListener): () => void {
+    this.reconnectListeners.add(listener);
+    return () => {
+      this.reconnectListeners.delete(listener);
+    };
+  }
+
+  async emitReconnect(
+    brokerAccountId: string,
+    reconnectedAtMs: number = Date.now(),
+  ): Promise<void> {
+    for (const listener of Array.from(this.reconnectListeners)) {
+      try {
+        await listener(brokerAccountId, reconnectedAtMs);
+      } catch (err: any) {
+        console.error(
+          `[Live Market Data] Reconnect listener error for ${brokerAccountId}: ${err?.message ?? err}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Restores physical broker subscriptions for an already-connected session
+   * WITHOUT incrementing logical subscription reference counts.
+   */
+  resubscribe(
+    userId: string,
+    brokerAccountId: string,
+    tokens: AngelSubscribeToken[],
+  ) {
+    const session = this.getUserSession(userId, brokerAccountId);
+    if (tokens.length > 0) {
+      session.client.subscribe(tokens);
+    }
+    this.touch(brokerAccountId);
+    return {
+      success: true,
+      brokerAccountId,
+      subscribed: this.getSubscriptionList(session),
+    };
   }
 
   closeAll() {
@@ -139,6 +188,7 @@ class LiveMarketDataService {
       clientCode: brokerAccount.clientId,
       accessToken: brokerAccount.accessToken,
       feedToken: brokerAccount.feedToken,
+      onReconnect: (id, ts) => this.emitReconnect(id, ts),
     });
 
     await client.connect();

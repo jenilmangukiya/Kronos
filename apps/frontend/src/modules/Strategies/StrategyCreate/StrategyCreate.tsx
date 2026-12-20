@@ -32,6 +32,7 @@ export const StrategyCreate: React.FC = () => {
     underlyingLtp,
     triggerPriceWarning,
     isSubmitDisabled,
+    editBlockedReason,
   } = useStrategyCreate();
 
   if (isAccountsLoading) {
@@ -74,17 +75,9 @@ export const StrategyCreate: React.FC = () => {
   const config = getStrategyTypeConfig(currentStrategyType);
   const rules = config?.buildRulesPayload ? config.buildRulesPayload(form) : {};
 
-  const previewStrategy = {
-    id: id || "preview",
-    userId: "preview",
-    name: form.name || "Preview Strategy",
-    symbol: form.symbol,
-    strategyType: currentStrategyType,
-    instrumentType: form.instrumentType,
-    mode: form.mode,
-    status: "STOPPED",
-    rules,
-    trade: currentStrategyType === "HIGH_LOW_BREAKOUT_REVERSAL"
+  const tradePreview = config?.buildTradePayload
+    ? config.buildTradePayload(form)
+    : currentStrategyType === "HIGH_LOW_BREAKOUT_REVERSAL"
       ? {
           instrumentType: "OPTION",
           token: "",
@@ -103,13 +96,29 @@ export const StrategyCreate: React.FC = () => {
           exchange: "NFO",
           side: form.tradeSide,
           quantity: quantity,
-        },
-    risk: {
-      maxTradesPerDay: Number(form.maxTradesPerDay),
-      stopLossPercent: form.stopLossPercent ? Number(form.stopLossPercent) : undefined,
-      targetPercent: form.targetPercent ? Number(form.targetPercent) : undefined,
-      reEntryMode: form.reEntryMode,
-    },
+        };
+
+  const riskPreview = config?.buildRiskPayload
+    ? config.buildRiskPayload(form)
+    : {
+        maxTradesPerDay: Number(form.maxTradesPerDay),
+        stopLossPercent: form.stopLossPercent ? Number(form.stopLossPercent) : undefined,
+        targetPercent: form.targetPercent ? Number(form.targetPercent) : undefined,
+        reEntryMode: form.reEntryMode,
+      };
+
+  const previewStrategy = {
+    id: id || "preview",
+    userId: "preview",
+    name: form.name || "Preview Strategy",
+    symbol: form.symbol,
+    strategyType: currentStrategyType,
+    instrumentType: form.instrumentType,
+    mode: form.mode,
+    status: "STOPPED",
+    rules,
+    trade: tradePreview,
+    risk: riskPreview,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -147,6 +156,17 @@ export const StrategyCreate: React.FC = () => {
         </div>
       </div>
 
+      {/* Edit Blocked Banner (Active Straddle Cycle / Running) */}
+      {editBlockedReason && (
+        <div className="bg-amber-500/10 border border-amber-500/20 text-amber-300 text-sm p-4 rounded-lg flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 shrink-0 mt-0.5 text-amber-400" />
+          <div>
+            <p className="font-bold text-amber-200">Editing Temporarily Locked</p>
+            <p className="mt-0.5 text-xs">{editBlockedReason}</p>
+          </div>
+        </div>
+      )}
+
       {/* Validation Errors */}
       {validationError && (
         <div className="bg-rose-500/10 border border-rose-500/20 text-rose-400 text-sm p-4 rounded-lg flex items-start gap-3">
@@ -160,7 +180,7 @@ export const StrategyCreate: React.FC = () => {
 
       {/* Form Content Cards */}
       <Card className="border-slate-800 bg-slate-900/40 p-6 space-y-8">
-        <StrategyBasicForm form={form} onChange={setFieldValue} />
+        <StrategyBasicForm form={form} onChange={setFieldValue} isEditMode={isEditMode} />
 
         {config?.FormComponent && (
           <config.FormComponent
@@ -182,7 +202,9 @@ export const StrategyCreate: React.FC = () => {
           isOptionChainLoading={isOptionChainLoading}
         />
 
-        <StrategyRiskForm form={form} onChange={setFieldValue} />
+        {!config?.hidesGenericRiskForm && (
+          <StrategyRiskForm form={form} onChange={setFieldValue} />
+        )}
 
         {/* Form Controls */}
         <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-800/80">

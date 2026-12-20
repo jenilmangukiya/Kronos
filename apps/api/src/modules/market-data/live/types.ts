@@ -10,4 +10,5 @@ export interface AngelTick {
   sequenceNumber: string;
   exchangeTimestamp: number;
   ltp: number;
+  receivedAt?: number;
 }

@@ -12,6 +12,7 @@ interface AngelWebSocketClientParams {
   clientCode: string;
   accessToken: string;
   feedToken: string;
+  onReconnect?: (brokerAccountId: string, reconnectedAtMs: number) => void | Promise<void>;
 }
 
 export class AngelWebSocketClient {
@@ -127,6 +128,15 @@ export class AngelWebSocketClient {
         console.log("[Angel WS] Reconnected successfully. Restoring subscriptions...");
         if (this.subscribedTokens.length > 0) {
           this.subscribe(this.subscribedTokens);
+        }
+        if (this.params.onReconnect) {
+          try {
+            await this.params.onReconnect(this.params.brokerAccountId, Date.now());
+          } catch (cbErr: any) {
+            console.error(
+              `[Angel WS] Reconnect listener error for ${this.params.brokerAccountId}: ${cbErr?.message ?? cbErr}`,
+            );
+          }
         }
       } catch (err: any) {
         console.error(`[Angel WS] Reconnection attempt failed: ${err.message}`);

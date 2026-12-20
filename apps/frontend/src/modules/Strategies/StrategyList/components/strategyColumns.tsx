@@ -6,6 +6,24 @@ import { Badge } from "../../../../components/ui/Badge";
 import { Button } from "../../../../components/ui/Button";
 
 const formatTriggerRule = (strategy: Strategy) => {
+  if (strategy.strategyType === "STRADDLE_AVERAGING") {
+    const startTime = strategy.rules?.startTime || "09:20";
+    const drop = strategy.rules?.entryDropPoints ?? 20;
+    const singleTarget = strategy.rules?.singleEntryTarget ?? 50;
+    const avgTarget = strategy.rules?.averagedEntryTarget ?? 10;
+    const squareOff = strategy.rules?.squareOffTime || "15:15";
+    return (
+      <div className="flex flex-col text-xs text-slate-300">
+        <span className="font-semibold text-slate-200">
+          {startTime} ATM Straddle Averaging
+        </span>
+        <span className="text-slate-400">
+          Drop {drop}pt · Target +{singleTarget}/+{avgTarget} · EOD {squareOff}
+        </span>
+      </div>
+    );
+  }
+
   if (strategy.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL") {
     return (
       <div className="flex flex-col text-xs text-slate-300">
@@ -34,6 +52,28 @@ const formatTriggerRule = (strategy: Strategy) => {
 };
 
 const formatTradeDetails = (strategy: Strategy) => {
+  if (strategy.strategyType === "STRADDLE_AVERAGING") {
+    const initialLots = strategy.trade?.initialLots ?? 1;
+    const multiplier = strategy.trade?.quantityMultiplier ?? 2;
+    const maxDoublings = strategy.trade?.maxDoublings ?? 3;
+    const expiry = strategy.trade?.expiry || "-";
+    return (
+      <div className="flex flex-col text-xs">
+        <div className="flex items-center gap-1.5">
+          <Badge variant="success" className="!px-1.5 !py-0 text-[10px]">
+            BUY CE+PE
+          </Badge>
+          <span className="font-semibold text-slate-200">
+            {initialLots}L ×{multiplier} (max {maxDoublings}d)
+          </span>
+        </div>
+        <span className="text-slate-400 mt-0.5 truncate max-w-[220px]" title={`${strategy.symbol} ${expiry} (ATM CE+PE)`}>
+          {strategy.symbol} {expiry} (ATM CE+PE)
+        </span>
+      </div>
+    );
+  }
+
   const { side, quantity, symbol } = strategy.trade || {};
   const isBuy = side === "BUY";
   const displaySymbol = symbol || strategy.symbol || "";

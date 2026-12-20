@@ -3,13 +3,21 @@ import { Input } from "../../../../components/ui/Input";
 import { Select } from "../../../../components/ui/Select";
 import { StrategyFormValues } from "../types";
 import { SYMBOL_OPTIONS, INSTRUMENT_TYPE_OPTIONS } from "../constants";
+import { getAllStrategyConfigs, getStrategyTypeConfig } from "../../strategyTypes";
 
 interface StrategyBasicFormProps {
   form: StrategyFormValues;
   onChange: (field: keyof StrategyFormValues, value: any) => void;
+  isEditMode?: boolean;
 }
 
-export const StrategyBasicForm: React.FC<StrategyBasicFormProps> = ({ form, onChange }) => {
+export const StrategyBasicForm: React.FC<StrategyBasicFormProps> = ({ form, onChange, isEditMode }) => {
+  const allConfigs = getAllStrategyConfigs();
+  const currentConfig = getStrategyTypeConfig(form.strategyType || "PRICE_BREAKOUT");
+  const locksOption = Boolean(
+    currentConfig?.locksOptionInstrument || form.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL"
+  );
+
   return (
     <div className="space-y-4">
       <h3 className="text-base font-bold text-slate-200 border-b border-slate-800 pb-2">
@@ -18,11 +26,11 @@ export const StrategyBasicForm: React.FC<StrategyBasicFormProps> = ({ form, onCh
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Input
           label="Strategy Name"
-          placeholder="e.g. NIFTY Scalper Close Above"
+          placeholder="e.g. NIFTY Straddle Averaging"
           value={form.name}
           onChange={(e) => onChange("name", e.target.value)}
         />
-        
+
         <Select
           label="Base Index Symbol"
           value={form.symbol}
@@ -30,23 +38,37 @@ export const StrategyBasicForm: React.FC<StrategyBasicFormProps> = ({ form, onCh
           onChange={(e) => onChange("symbol", e.target.value)}
         />
 
-        <Select
-          label="Strategy Type"
-          value={form.strategyType || "PRICE_BREAKOUT"}
-          options={[
-            { value: "PRICE_BREAKOUT", label: "Price Breakout" },
-            { value: "HIGH_LOW_BREAKOUT_REVERSAL", label: "High-Low Breakout Reversal" },
-          ]}
-          onChange={(e) => {
-            const val = e.target.value;
-            onChange("strategyType", val);
-            if (val === "HIGH_LOW_BREAKOUT_REVERSAL") {
-              onChange("instrumentType", "OPTION");
-            }
-          }}
-        />
+        <div className="w-full">
+          <Select
+            label="Strategy Type"
+            value={form.strategyType || "PRICE_BREAKOUT"}
+            disabled={isEditMode}
+            options={allConfigs.map((cfg) => ({
+              value: cfg.strategyType,
+              label: cfg.label,
+            }))}
+            onChange={(e) => {
+              const val = e.target.value;
+              const nextConfig = getStrategyTypeConfig(val);
+              onChange("strategyType", val);
+              if (nextConfig?.locksOptionInstrument || val === "HIGH_LOW_BREAKOUT_REVERSAL") {
+                onChange("instrumentType", "OPTION");
+              }
+              if (nextConfig?.defaultValues) {
+                for (const [k, v] of Object.entries(nextConfig.defaultValues)) {
+                  onChange(k as keyof StrategyFormValues, v);
+                }
+              }
+            }}
+          />
+          {currentConfig?.description && (
+            <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+              {currentConfig.description}
+            </p>
+          )}
+        </div>
 
-        {form.strategyType !== "HIGH_LOW_BREAKOUT_REVERSAL" ? (
+        {!locksOption ? (
           <Select
             label="Instrument Type"
             value={form.instrumentType}
@@ -59,7 +81,7 @@ export const StrategyBasicForm: React.FC<StrategyBasicFormProps> = ({ form, onCh
               Instrument Type
             </label>
             <div className="w-full bg-slate-900/60 border border-slate-800 rounded-lg px-3.5 py-2 text-sm text-slate-400 select-none font-semibold">
-              OPTION (Required for High-Low Breakout Reversal)
+              OPTION (Required for {currentConfig?.label || form.strategyType})
             </div>
           </div>
         )}

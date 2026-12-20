@@ -179,12 +179,25 @@ export class AngelMarketDataProvider {
       errorcode?: string;
     }>;
 
-    return new AppError(
+    const appErr = new AppError(
       axiosError.response?.data?.message ||
         axiosError.message ||
         fallbackMessage,
       502,
       code,
     );
+
+    // Attach non-secret provider metadata for downstream rate-limit / auth classification
+    (appErr as any).providerMeta = {
+      httpStatus: axiosError.response?.status ?? null,
+      providerErrorCode: axiosError.response?.data?.errorcode ?? null,
+      retryAfterHeader:
+        typeof axiosError.response?.headers?.["retry-after"] === "string"
+          ? axiosError.response.headers["retry-after"]
+          : null,
+      networkCode: axiosError.code ?? null,
+    };
+
+    return appErr;
   }
 }

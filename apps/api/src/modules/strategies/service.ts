@@ -7,6 +7,22 @@ import { PaperTradingService } from "../paper-trading/service.js";
 import { liveTickStore } from "../market-data/live/live-tick.store.js";
 import { realtimeService } from "../realtime/realtime.service.js";
 import { strategyRegistry } from "./runner/strategy-registry.js";
+import {
+  assertStraddleAveragingLivePaperEnabled,
+  isStraddleAveragingLivePaperEnabled,
+} from "./runner/handlers/straddle-averaging/activation.js";
+import { validateStraddleAveragingConfig } from "./runner/handlers/straddle-averaging/config.js";
+import {
+  createInitialStraddleState,
+  evaluateManualStart,
+  getIstTradingDate,
+  hasUnresolvedOpenPositions,
+} from "./runner/handlers/straddle-averaging/engine.js";
+import { straddleLiveCoordinator } from "./runner/handlers/straddle-averaging/live-coordinator.js";
+import {
+  STRADDLE_AVERAGING_STRATEGY_TYPE,
+  type StraddleAveragingState,
+} from "./runner/handlers/straddle-averaging/types.js";
 
 export class StrategyService {
   constructor(
@@ -105,6 +121,78 @@ export class StrategyService {
         );
       }
 
+      if (existing.strategyType === "STRADDLE_AVERAGING") {
+        const strategy = await this.db.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "strategies" WHERE id = ${strategyId} FOR UPDATE`;
+
+          const latest = await tx.strategy.findUnique({
+            where: { id: strategyId },
+          });
+          if (!latest || latest.userId !== userId) {
+            throw new AppError("Strategy not found", 404, "STRATEGY_NOT_FOUND");
+          }
+          if (latest.status === "RUNNING") {
+            throw new AppError(
+              "Stop strategy before editing",
+              400,
+              "STRATEGY_EDIT_RUNNING_NOT_ALLOWED",
+            );
+          }
+
+          const latestOpenPosition = await tx.paperPosition.findFirst({
+            where: { userId, strategyId, status: "OPEN" },
+          });
+          if (latestOpenPosition) {
+            throw new AppError(
+              "Exit open position before editing strategy",
+              400,
+              "STRATEGY_EDIT_OPEN_POSITION_NOT_ALLOWED",
+            );
+          }
+
+          const latestPhase = (latest.state as { phase?: string } | null)?.phase;
+          if (
+            latestPhase === "INITIALIZING" ||
+            latestPhase === "OBSERVING" ||
+            latestPhase === "POSITION_OPEN" ||
+            latestPhase === "EXITING"
+          ) {
+            throw new AppError(
+              `Cannot edit STRADDLE_AVERAGING strategy during active trading cycle (phase: ${latestPhase})`,
+              409,
+              "STRATEGY_EDIT_ACTIVE_CYCLE_NOT_ALLOWED",
+            );
+          }
+
+          this.validateStrategy(input, latest);
+
+          return tx.strategy.update({
+            where: { id: strategyId },
+            data: {
+              name: input.name,
+              symbol: input.symbol,
+              strategyType: input.strategyType,
+              instrumentType: input.instrumentType,
+              rules: input.rules as any,
+              trade: input.trade as any,
+              risk: input.risk as any,
+              lastTriggeredAt: null,
+              state: {},
+            },
+          });
+        });
+
+        await this.addLog(strategy.id, "Strategy updated");
+
+        realtimeService.publishStrategyDataChanged(strategy.id, [
+          "logs",
+          "strategy",
+          "runtime",
+        ]);
+
+        return strategy;
+      }
+
       this.validateStrategy(input, existing);
 
       const strategy = await this.db.strategy.update({
@@ -201,6 +289,10 @@ export class StrategyService {
       );
     }
 
+    if (strategy.strategyType === STRADDLE_AVERAGING_STRATEGY_TYPE) {
+      return this.startStraddleAveraging(userId, strategy);
+    }
+
     await liveMarketDataService.start(
       this.app,
       userId,
@@ -253,6 +345,10 @@ export class StrategyService {
   async stop(userId: string, strategyId: string) {
     const strategy = await this.getById(userId, strategyId);
 
+    if (strategy.strategyType === STRADDLE_AVERAGING_STRATEGY_TYPE) {
+      return this.stopStraddleAveraging(userId, strategyId);
+    }
+
     const updated = await this.db.strategy.update({
       where: { id: strategy.id },
       data: {
@@ -286,6 +382,20 @@ export class StrategyService {
 
   async stopAndExit(userId: string, strategyId: string) {
     const strategy = await this.getById(userId, strategyId);
+
+    if (strategy.strategyType === STRADDLE_AVERAGING_STRATEGY_TYPE) {
+      assertStraddleAveragingLivePaperEnabled();
+      const exitResult = await straddleLiveCoordinator.executeManualPairedExit({
+        app: this.app,
+        userId,
+        strategyId,
+      });
+      const updated = await this.getById(userId, strategyId);
+      return {
+        strategy: updated,
+        exitResult,
+      };
+    }
 
     const openPosition = await this.db.paperPosition.findFirst({
       where: {
@@ -322,6 +432,72 @@ export class StrategyService {
 
   async reset(userId: string, strategyId: string) {
     const strategy = await this.getById(userId, strategyId);
+
+    if (strategy.strategyType === "STRADDLE_AVERAGING") {
+      const preResetGeneration =
+        straddleLiveCoordinator.getRegistrationGeneration(strategy.id);
+      const today = getIstTradingDate(Date.now());
+
+      const updated = await this.db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "strategies" WHERE id = ${strategyId} FOR UPDATE`;
+
+        const latest = await tx.strategy.findUnique({
+          where: { id: strategyId },
+        });
+        if (!latest || latest.userId !== userId) {
+          throw new AppError("Strategy not found", 404, "STRATEGY_NOT_FOUND");
+        }
+
+        const openPos = await tx.paperPosition.findFirst({
+          where: { userId, strategyId: latest.id, status: "OPEN" },
+        });
+        if (openPos) {
+          throw new AppError(
+            "Cannot reset STRADDLE_AVERAGING strategy while open positions exist",
+            409,
+            "STRATEGY_RESET_OPEN_POSITIONS_NOT_ALLOWED",
+          );
+        }
+
+        const latestState = (latest.state || {}) as Partial<StraddleAveragingState>;
+        if (
+          latestState.phase === "COMPLETED" &&
+          latestState.tradingDate === today
+        ) {
+          throw new AppError(
+            `Cannot reset STRADDLE_AVERAGING after completing today's trading cycle (${today}); manual start is only permitted on the next trading day`,
+            409,
+            "STRATEGY_RESET_COMPLETED_CYCLE_NOT_ALLOWED",
+          );
+        }
+
+        return tx.strategy.update({
+          where: { id: latest.id },
+          data: {
+            status: "STOPPED",
+            lastTriggeredAt: null,
+            state: {},
+          },
+        });
+      });
+
+      // Unregister in-memory coordinator AFTER DB commit using the captured
+      // pre-reset generation so a concurrently started runtime is never removed.
+      straddleLiveCoordinator.unregisterStrategy(
+        strategy.id,
+        preResetGeneration > 0 ? preResetGeneration : undefined,
+      );
+
+      await this.addLog(strategy.id, "Strategy reset");
+
+      realtimeService.publishStrategyDataChanged(strategy.id, [
+        "logs",
+        "strategy",
+        "runtime",
+      ]);
+
+      return updated;
+    }
 
     if (strategy.status === "RUNNING" && strategy.brokerAccountId) {
       const handler = strategyRegistry.get(strategy.strategyType);
@@ -560,7 +736,212 @@ export class StrategyService {
       condition: handlerStatus.condition || null,
       strategySignal: handlerStatus.strategySignal || null,
       state: strategy.state || {},
+      ...(strategy.strategyType === STRADDLE_AVERAGING_STRATEGY_TYPE
+        ? {
+            straddleObservability:
+              straddleLiveCoordinator.getObservabilitySnapshot(strategy.id),
+            straddleLivePaperEnabled: isStraddleAveragingLivePaperEnabled(),
+          }
+        : {}),
     };
+  }
+
+  private async startStraddleAveraging(
+    userId: string,
+    strategy: {
+      id: string;
+      brokerAccountId: string | null;
+      name: string;
+      symbol: string;
+      instrumentType: string;
+      rules: unknown;
+      trade: unknown;
+      risk: unknown;
+      state: unknown;
+    },
+    nowMs: number = Date.now(),
+  ) {
+    assertStraddleAveragingLivePaperEnabled();
+
+    const config = validateStraddleAveragingConfig({
+      name: strategy.name,
+      symbol: strategy.symbol,
+      instrumentType: strategy.instrumentType,
+      rules: strategy.rules,
+      trade: strategy.trade,
+      risk: strategy.risk ?? {},
+    });
+
+    const eventDate = getIstTradingDate(nowMs);
+
+    const { updated, nextState } = await this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "strategies" WHERE id = ${strategy.id} FOR UPDATE`;
+
+      const latest = await tx.strategy.findUnique({
+        where: { id: strategy.id },
+      });
+      if (!latest || latest.userId !== userId) {
+        throw new AppError("Strategy not found", 404, "STRATEGY_NOT_FOUND");
+      }
+
+      const openPositions = await tx.paperPosition.findMany({
+        where: { userId, strategyId: latest.id, status: "OPEN" },
+      });
+
+      const rawState = (latest.state || {}) as Partial<StraddleAveragingState>;
+      const currentState: StraddleAveragingState = rawState.phase
+        ? ({
+            ...createInitialStraddleState(rawState.tradingDate ?? null),
+            ...rawState,
+            entries: Array.isArray(rawState.entries) ? rawState.entries : [],
+          } as StraddleAveragingState)
+        : createInitialStraddleState(null);
+
+      // Block starting a new cycle while previous-day unresolved positions exist.
+      if (
+        currentState.tradingDate !== null &&
+        currentState.tradingDate < eventDate &&
+        (hasUnresolvedOpenPositions(currentState) || openPositions.length > 0)
+      ) {
+        throw new AppError(
+          `Unresolved open positions from previous trading date ${currentState.tradingDate} require recovery before starting ${eventDate}`,
+          409,
+          "RECOVERY_REQUIRED",
+        );
+      }
+
+      // Block same-day restart after a completed cycle.
+      if (
+        currentState.tradingDate === eventDate &&
+        currentState.phase === "COMPLETED"
+      ) {
+        throw new AppError(
+          `Trading cycle for ${eventDate} is already completed; manual start is only permitted on the next trading day`,
+          409,
+          "STRATEGY_CYCLE_COMPLETED",
+        );
+      }
+
+      const startEval = evaluateManualStart(nowMs, config.rules, currentState);
+
+      if (startEval.isLateStart) {
+        await tx.strategy.update({
+          where: { id: latest.id },
+          data: {
+            status: "STOPPED",
+            state: startEval.nextState as any,
+          },
+        });
+        await tx.strategyLog.create({
+          data: {
+            strategyId: latest.id,
+            message: `[LATE START] ${startEval.warning}`,
+            meta: { tradingDate: eventDate, timestampMs: nowMs },
+          },
+        });
+        throw new AppError(
+          startEval.warning || "Strategy started after 09:20 IST",
+          409,
+          "STRADDLE_LATE_START_BLOCKED",
+        );
+      }
+
+      const saved = await tx.strategy.update({
+        where: { id: latest.id },
+        data: {
+          status: "RUNNING",
+          state: startEval.nextState as any,
+        },
+      });
+
+      await tx.strategyLog.create({
+        data: {
+          strategyId: latest.id,
+          message: `Strategy started for ${eventDate} (phase: ${startEval.nextState.phase})`,
+          meta: { tradingDate: eventDate, phase: startEval.nextState.phase },
+        },
+      });
+
+      return { updated: saved, nextState: startEval.nextState };
+    });
+
+    await liveMarketDataService.start(
+      this.app,
+      userId,
+      strategy.brokerAccountId!,
+    );
+
+    await straddleLiveCoordinator.registerStrategy({
+      app: this.app,
+      userId,
+      strategyId: strategy.id,
+      brokerAccountId: strategy.brokerAccountId!,
+      config,
+      initialState: nextState,
+    });
+
+    realtimeService.publishStrategyDataChanged(strategy.id, [
+      "logs",
+      "strategy",
+      "runtime",
+    ]);
+
+    return updated;
+  }
+
+  private async stopStraddleAveraging(userId: string, strategyId: string) {
+    const preStopGeneration =
+      straddleLiveCoordinator.getRegistrationGeneration(strategyId);
+
+    const updated = await this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "strategies" WHERE id = ${strategyId} FOR UPDATE`;
+
+      const latest = await tx.strategy.findUnique({
+        where: { id: strategyId },
+      });
+      if (!latest || latest.userId !== userId) {
+        throw new AppError("Strategy not found", 404, "STRATEGY_NOT_FOUND");
+      }
+
+      const openPos = await tx.paperPosition.findFirst({
+        where: { userId, strategyId: latest.id, status: "OPEN" },
+      });
+      if (openPos) {
+        throw new AppError(
+          "Cannot stop STRADDLE_AVERAGING while open positions exist; use Stop & Exit to close both legs safely",
+          409,
+          "STRADDLE_STOP_WITH_OPEN_POSITIONS_FORBIDDEN",
+        );
+      }
+
+      const saved = await tx.strategy.update({
+        where: { id: latest.id },
+        data: { status: "STOPPED" },
+      });
+
+      await tx.strategyLog.create({
+        data: {
+          strategyId: latest.id,
+          message: "Strategy stopped (no open positions)",
+          meta: {},
+        },
+      });
+
+      return saved;
+    });
+
+    straddleLiveCoordinator.unregisterStrategy(
+      strategyId,
+      preStopGeneration > 0 ? preStopGeneration : undefined,
+    );
+
+    realtimeService.publishStrategyDataChanged(strategyId, [
+      "logs",
+      "strategy",
+      "runtime",
+    ]);
+
+    return updated;
   }
 
   private validateStrategy(input: CreateStrategyInput | UpdateStrategyInput, existing?: any) {

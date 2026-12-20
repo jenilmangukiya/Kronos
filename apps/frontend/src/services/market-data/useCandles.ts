@@ -8,9 +8,11 @@ export const useStrategyCandles = (
   options?: Partial<UseQueryOptions<Candle[], AxiosError>>
 ) => {
   const brokerAccountId = strategy?.brokerAccountId;
-  const isHighLow = strategy?.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL";
-  const token = isHighLow ? strategy?.rules?.underlyingToken : strategy?.trade?.token;
-  const exchange = isHighLow ? strategy?.rules?.underlyingExchange : strategy?.trade?.exchange;
+  const usesUnderlyingCandles =
+    strategy?.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL" ||
+    strategy?.strategyType === "STRADDLE_AVERAGING";
+  const token = usesUnderlyingCandles ? strategy?.rules?.underlyingToken : strategy?.trade?.token;
+  const exchange = usesUnderlyingCandles ? strategy?.rules?.underlyingExchange : strategy?.trade?.exchange;
 
   const isEnabled = Boolean(
     brokerAccountId &&

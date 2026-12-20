@@ -8,6 +8,15 @@ import { liveTickStore } from "../market-data/live/live-tick.store.js";
 import { strategyRegistry } from "../strategies/runner/strategy-registry.js";
 import { CreatePaperOrderInput, ExitPaperPositionInput } from "../paper-trading/types.js";
 import { getNearestExpiryDate } from "./utils/expiry-utils.js";
+import { validateStraddleAveragingConfig } from "../strategies/runner/handlers/straddle-averaging/config.js";
+import { getIstTradingDate } from "../strategies/runner/handlers/straddle-averaging/engine.js";
+import { runStraddleReplaySession } from "../strategies/runner/handlers/straddle-averaging/replay-runner.js";
+import { STRADDLE_AVERAGING_STRATEGY_TYPE } from "../strategies/runner/handlers/straddle-averaging/types.js";
+import {
+  fetchHistoricalWithRetry,
+  historicalReplayCache,
+  historicalRequestThrottler,
+} from "./historical-fetch.js";
 
 function formatReplayTime(timestamp: number | string | null | undefined): string {
   if (!timestamp) return "";
@@ -247,12 +256,17 @@ export class ReplayService {
   }
 
   async startReplay(userId: string, input: StartReplayInput): Promise<ReplaySession> {
-    if (replaySessions.has(input.strategyId)) {
-      throw new AppError(
-        "Active replay session already exists for this strategy",
-        400,
-        "REPLAY_SESSION_ALREADY_EXISTS",
-      );
+    const existingSession = replaySessions.get(input.strategyId);
+    if (existingSession) {
+      if (existingSession.isRunning) {
+        throw new AppError(
+          "Active replay session already exists for this strategy",
+          400,
+          "REPLAY_SESSION_ALREADY_EXISTS",
+        );
+      }
+      // Cleanly replace a previously completed (non-running) session when starting a new replay
+      replaySessions.delete(input.strategyId);
     }
 
     let yesterdayHigh = input.yesterdayHigh ?? 0;
@@ -340,6 +354,8 @@ export class ReplayService {
       yesterdayHigh,
       yesterdayLow,
       expiry: resolvedExpiry,
+      replayDate: input.date,
+      generation: 0,
       optionCandles: new Map(),
     };
 
@@ -363,8 +379,10 @@ export class ReplayService {
       );
     }
     session.isRunning = false;
+    session.generation = (session.generation ?? 0) + 1;
     session.logs = [];
     session.positions = [];
+    liveTickStore.clearBroker(`replay_${session.strategyId}`);
     replaySessions.delete(session.strategyId);
   }
 
@@ -443,6 +461,61 @@ export class ReplayService {
     // Wait for candles to be populated if they are not loaded yet
     while (session.isRunning && session.candles.length === 0) {
       await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    // Dedicated deterministic replay path for STRADDLE_AVERAGING:
+    // Uses 09:20 open + completed 1-minute candle closes, zero synthetic OHLC
+    // ticks, zero PostgreSQL writes, and zero live coordinator interaction.
+    if (
+      session.isRunning &&
+      session.candles.length > 0 &&
+      strategy.strategyType === STRADDLE_AVERAGING_STRATEGY_TYPE
+    ) {
+      const selectedExpiry =
+        session.expiry?.trim() || (trade?.expiry as string) || "";
+      const replayDate =
+        session.replayDate ||
+        getIstTradingDate(Number(session.candles[0]!.time) * 1000);
+
+      const config = validateStraddleAveragingConfig({
+        name: strategy.name,
+        symbol: strategy.symbol,
+        instrumentType: strategy.instrumentType,
+        rules: strategy.rules,
+        trade: {
+          ...(strategy.trade as Record<string, unknown>),
+          expiry: selectedExpiry,
+        },
+        risk: strategy.risk ?? {},
+      });
+
+      await runStraddleReplaySession({
+        session,
+        config,
+        replayDate,
+        selectedExpiry,
+        underlyingCandles: session.candles,
+        getOptionContracts: async (params) => {
+          const rows = await angelInstrumentProvider.getOptionContracts(params);
+          return rows.map((r) => ({
+            ...r,
+            optionType: r.optionType as "CE" | "PE",
+          }));
+        },
+        fetchOptionCandles: async (params) =>
+          this.fetchOptionCandles(
+            session,
+            params.token,
+            params.exchange,
+            params.date,
+            {
+              throwOnError: true,
+              expectedGeneration: session.generation,
+              contractIdentity: `${selectedExpiry}:${params.token}`,
+            },
+          ),
+      });
+      return;
     }
 
     // Preload option candles
@@ -774,19 +847,45 @@ export class ReplayService {
     const fromDate = `${baseDate} 09:15`;
     const toDate = `${baseDate} 15:30`;
 
+    const cacheKey = {
+      brokerAccountId: session.brokerAccountId,
+      exchange,
+      token: symboltoken,
+      interval: mappedInterval,
+      fromDate,
+      toDate,
+      contractIdentity: `INDEX:${input.symbol.toUpperCase()}`,
+    };
+
+    const cached = historicalReplayCache.get(cacheKey);
+    if (cached) {
+      session.candles = cached;
+      return cached;
+    }
+
+    const expectedGen = session.generation;
     const provider = new AngelMarketDataProvider();
-    const response = await provider.getCandles({
-      apiKey: brokerAccount.apiKey,
-      accessToken: brokerAccount.accessToken,
-      query: {
+    const response = await fetchHistoricalWithRetry(
+      () =>
+        provider.getCandles({
+          apiKey: brokerAccount.apiKey!,
+          accessToken: brokerAccount.accessToken!,
+          query: {
+            brokerAccountId: session.brokerAccountId,
+            exchange,
+            symboltoken,
+            interval: mappedInterval as any,
+            fromDate,
+            toDate,
+          },
+        }),
+      {
+        throttler: historicalRequestThrottler,
         brokerAccountId: session.brokerAccountId,
-        exchange,
-        symboltoken,
-        interval: mappedInterval as any,
-        fromDate,
-        toDate,
+        isCancelled: () =>
+          !session.isRunning || session.generation !== expectedGen,
       },
-    });
+    );
 
     if (!response || !response.status) {
       throw new AppError(
@@ -820,6 +919,10 @@ export class ReplayService {
       };
     }).sort((a: any, b: any) => a.time - b.time);
 
+    if (normalizedCandles.length > 0) {
+      historicalReplayCache.set(cacheKey, normalizedCandles);
+    }
+
     session.candles = normalizedCandles;
 
     return normalizedCandles;
@@ -827,17 +930,43 @@ export class ReplayService {
 
   /**
    * Fetch historical 1-minute candles for an option contract and cache them
-   * in the session's optionCandles map.
+   * in both the session's optionCandles map and the scoped HistoricalReplayCache.
    */
   async fetchOptionCandles(
     session: ReplaySession,
     optionToken: string,
     exchange: string,
     date: string,
+    options?: {
+      throwOnError?: boolean;
+      expectedGeneration?: number;
+      contractIdentity?: string;
+    },
   ): Promise<ReplayCandle[]> {
-    // Return cached if already fetched
+    // Return session-cached if already fetched
     if (session.optionCandles?.has(optionToken)) {
       return session.optionCandles.get(optionToken)!;
+    }
+
+    const fromDate = `${date} 09:15`;
+    const toDate = `${date} 15:30`;
+    const cacheKey = {
+      brokerAccountId: session.brokerAccountId,
+      exchange,
+      token: optionToken,
+      interval: "ONE_MINUTE",
+      fromDate,
+      toDate,
+      contractIdentity: options?.contractIdentity ?? `OPT:${optionToken}`,
+    };
+
+    const crossSessionCached = historicalReplayCache.get(cacheKey);
+    if (crossSessionCached) {
+      if (!session.optionCandles) {
+        session.optionCandles = new Map();
+      }
+      session.optionCandles.set(optionToken, crossSessionCached);
+      return crossSessionCached;
     }
 
     const brokerAccount = await this.app.db.brokerAccount.findUnique({
@@ -845,30 +974,55 @@ export class ReplayService {
     });
 
     if (!brokerAccount || !brokerAccount.apiKey || !brokerAccount.accessToken) {
+      if (options?.throwOnError) {
+        throw new AppError(
+          "Broker session is missing for historical option candles",
+          401,
+          "BROKER_SESSION_MISSING",
+        );
+      }
       this.app.log.warn(`[Replay] Cannot fetch option candles: broker session missing`);
       return [];
     }
 
-    const fromDate = `${date} 09:15`;
-    const toDate = `${date} 15:30`;
-
     try {
       const provider = new AngelMarketDataProvider();
-      const response = await provider.getCandles({
-        apiKey: brokerAccount.apiKey,
-        accessToken: brokerAccount.accessToken,
-        query: {
+      const response = await fetchHistoricalWithRetry(
+        () =>
+          provider.getCandles({
+            apiKey: brokerAccount.apiKey!,
+            accessToken: brokerAccount.accessToken!,
+            query: {
+              brokerAccountId: session.brokerAccountId,
+              exchange,
+              symboltoken: optionToken,
+              interval: "ONE_MINUTE" as any,
+              fromDate,
+              toDate,
+            },
+          }),
+        {
+          throttler: historicalRequestThrottler,
           brokerAccountId: session.brokerAccountId,
-          exchange,
-          symboltoken: optionToken,
-          interval: "ONE_MINUTE" as any,
-          fromDate,
-          toDate,
+          isCancelled: () =>
+            !session.isRunning ||
+            (options?.expectedGeneration !== undefined &&
+              session.generation !== options.expectedGeneration),
         },
-      });
+      );
 
-      if (!response || !response.status || !response.data) {
-        this.app.log.warn(`[Replay] No option candle data for token ${optionToken}`);
+      if (!response || !response.status) {
+        const msg = response?.message || `Provider returned unsuccessful status for option token ${optionToken}`;
+        if (options?.throwOnError) {
+          throw new AppError(msg, 502, "PROVIDER_OPTION_CANDLES_FAILED");
+        }
+        this.app.log.warn(`[Replay] ${msg}`);
+        return [];
+      }
+
+      // Successful response with empty data -> genuinely no historical candles (distinct from error)
+      if (!Array.isArray(response.data) || response.data.length === 0) {
+        this.app.log.warn(`[Replay] Provider returned 0 historical candles for token ${optionToken} on ${date}`);
         return [];
       }
 
@@ -897,6 +1051,7 @@ export class ReplayService {
         session.optionCandles = new Map();
       }
       session.optionCandles.set(optionToken, candles);
+      historicalReplayCache.set(cacheKey, candles);
 
       this.app.log.info(
         `[Replay] Fetched ${candles.length} option candles for token ${optionToken} on ${date}`
@@ -904,6 +1059,9 @@ export class ReplayService {
 
       return candles;
     } catch (err) {
+      if (options?.throwOnError) {
+        throw err;
+      }
       this.app.log.warn(err, `[Replay] Failed to fetch option candles for token ${optionToken}`);
       return [];
     }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Play, Square, Terminal, Shield, RefreshCw, Clock, TrendingUp, Coins, Compass, Activity } from "lucide-react";
 import { axiosAuth } from "../../../../services/api/axios";
 import { Card } from "../../../../components/ui/Card";
@@ -27,8 +27,9 @@ interface ReplayLog {
   createdAt: string;
 }
 
-interface ReplaySession {
+export interface ReplaySession {
   id: string;
+  strategyId?: string;
   isRunning: boolean;
   speed: number;
   currentIndex: number;
@@ -52,18 +53,25 @@ interface ReplaySession {
   avgPnl?: number;
   isPaused?: boolean;
   shouldStep?: boolean;
+  straddleReplay?: any;
 }
 
 interface ReplayDevPanelProps {
   strategyId: string;
   brokerAccountId: string;
   symbol: string;
+  strategyType?: string;
+  defaultExpiry?: string;
+  onSessionChange?: (session: ReplaySession | null) => void;
 }
 
 export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
   strategyId,
   brokerAccountId,
   symbol,
+  strategyType,
+  defaultExpiry,
+  onSessionChange,
 }) => {
   const getYesterdayDateString = () => {
     const date = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -86,9 +94,25 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
   };
 
   const [date, setDate] = useState(getYesterdayDateString());
-  const [expiry, setExpiry] = useState<string>("");
+  const [expiry, setExpiry] = useState<string>(defaultExpiry || "");
   const [speed, setSpeed] = useState<number>(1);
   const [session, setSession] = useState<ReplaySession | null>(null);
+  const onSessionChangeRef = useRef(onSessionChange);
+  onSessionChangeRef.current = onSessionChange;
+
+  const updateSession = useCallback(
+    (next: ReplaySession | null) => {
+      setSession(next);
+      if (onSessionChangeRef.current) {
+        const scoped =
+          next && (!next.strategyId || next.strategyId === strategyId)
+            ? next
+            : null;
+        onSessionChangeRef.current(scoped);
+      }
+    },
+    [strategyId],
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isDebugMode, setIsDebugMode] = useState(false);
@@ -285,23 +309,30 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
   }, [isDebugMode, session?.positions]);
 
   // Poll current session status
-  const pollSession = async () => {
+  const pollSession = useCallback(async () => {
     try {
       const response = await axiosAuth.get<ReplaySession>("/replay/session");
       if (response.data) {
-        setSession(response.data);
+        updateSession(response.data);
       } else {
-        setSession(null);
+        updateSession(null);
       }
     } catch (err) {
-      setSession(null);
+      // Preserve locally retained manually-stopped snapshot if backend deleted it
+      setSession((prev) => {
+        if (prev && !prev.isRunning && prev.straddleReplay?.completionStatus === "STOPPED_MANUALLY") {
+          return prev;
+        }
+        onSessionChangeRef.current?.(null);
+        return null;
+      });
     }
-  };
+  }, [updateSession]);
 
   // Poll session status exactly once on mount to handle page refreshes
   useEffect(() => {
     pollSession();
-  }, []);
+  }, [pollSession]);
 
   // Poll current session status dynamically only when a replay session is running
   useEffect(() => {
@@ -314,7 +345,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
     return () => {
       clearInterval(interval);
     };
-  }, [session?.isRunning, session?.isPaused]);
+  }, [session?.isRunning, session?.isPaused, pollSession]);
 
   const filteredLogs = session
     ? session.logs.filter((log) => {
@@ -349,6 +380,8 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
     }
     setIsLoading(true);
     setError(null);
+    // Clear previous session active monitoring data before starting a new replay
+    updateSession(null);
     try {
       // 1. Start Replay Session
       await axiosAuth.post("/replay/start", {
@@ -386,9 +419,25 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
   const handleStop = async () => {
     setIsLoading(true);
     setError(null);
+    const snapshotBeforeStop = session;
     try {
       await axiosAuth.post("/replay/stop");
-      setSession(null);
+      if (strategyType === "STRADDLE_AVERAGING" && snapshotBeforeStop) {
+        const stoppedSnapshot: ReplaySession = {
+          ...snapshotBeforeStop,
+          isRunning: false,
+          isPaused: false,
+          straddleReplay: snapshotBeforeStop.straddleReplay
+            ? {
+                ...snapshotBeforeStop.straddleReplay,
+                completionStatus: "STOPPED_MANUALLY",
+              }
+            : undefined,
+        };
+        updateSession(stoppedSnapshot);
+      } else {
+        updateSession(null);
+      }
     } catch (err: any) {
       setError(err?.response?.data?.error?.message || "Failed to stop replay.");
     } finally {
@@ -458,7 +507,11 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
                 DEV ONLY
               </Badge>
             </h3>
-            <p className="text-[10px] text-slate-500 mt-0.5">Simulate tick updates without impacting production DB or real trades.</p>
+            <p className="text-[10px] text-slate-500 mt-0.5">
+              {strategyType === "STRADDLE_AVERAGING"
+                ? "Evaluates synchronized 1-minute historical candles (09:20 open + completed 1m closes), not exact historical live ticks. Isolated from live paper DB."
+                : "Simulate tick updates without impacting production DB or real trades."}
+            </p>
           </div>
         </div>
 

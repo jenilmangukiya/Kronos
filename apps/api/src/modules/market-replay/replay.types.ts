@@ -59,7 +59,10 @@ export interface ReplaySession {
   yesterdayHigh?: number;
   yesterdayLow?: number;
   expiry?: string;
+  replayDate?: string;
+  generation?: number;
   optionCandles?: Map<string, ReplayCandle[]>;
+  straddleReplay?: Record<string, unknown>;
 }
 
 export interface StartReplayInput {

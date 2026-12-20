@@ -69,6 +69,8 @@ export const StrategyDetails: React.FC = () => {
 
   const [isConfigExpanded, setIsConfigExpanded] = useState(false);
   const [isAdvancedExpanded, setIsAdvancedExpanded] = useState(false);
+  const [showUnderlyingChart, setShowUnderlyingChart] = useState(false);
+  const [replaySession, setReplaySession] = useState<any | null>(null);
 
   const [chartHeight, setChartHeight] = useState(window.innerWidth >= 1024 ? 420 : 300);
   React.useEffect(() => {
@@ -117,8 +119,12 @@ export const StrategyDetails: React.FC = () => {
   // Find open position for the strategy
   const openPosition = openPositions[0];
 
+  const isDynamicUnderlying =
+    strategy.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL" ||
+    strategy.strategyType === "STRADDLE_AVERAGING";
+
   const priceLines: PriceLine[] = [];
-  if (openPosition && strategy.strategyType !== "HIGH_LOW_BREAKOUT_REVERSAL") {
+  if (openPosition && !isDynamicUnderlying) {
     const avgPrice = openPosition.avgPrice;
     const sideFormatted = formatTradeSide(openPosition.side);
     const isLong = sideFormatted === "BUY";
@@ -328,14 +334,21 @@ export const StrategyDetails: React.FC = () => {
   const strategyConfig = getStrategyTypeConfig(strategy.strategyType);
   const strategySpecificSummary = strategyConfig?.getSummaryText ? strategyConfig.getSummaryText(strategy) : "";
 
-  const configSummaryText = [
-    formatStrategyType(strategy.strategyType),
-    formatInstrumentType(strategy.instrumentType),
-    strategySpecificSummary,
-    `Trade ${formatTradeSide(strategy.trade.side)} ${strategy.trade.symbol}`,
-    `SL ${strategy.risk?.stopLossPercent ? `${strategy.risk.stopLossPercent}%` : "None"}`,
-    `Target ${strategy.risk?.targetPercent ? `${strategy.risk.targetPercent}%` : "None"}`
-  ].filter(Boolean).join(" • ");
+  const configSummaryText = strategy.strategyType === "STRADDLE_AVERAGING"
+    ? [
+        formatStrategyType(strategy.strategyType),
+        formatInstrumentType(strategy.instrumentType),
+        strategySpecificSummary,
+        "No SL",
+      ].filter(Boolean).join(" • ")
+    : [
+        formatStrategyType(strategy.strategyType),
+        formatInstrumentType(strategy.instrumentType),
+        strategySpecificSummary,
+        `Trade ${formatTradeSide(strategy.trade.side)} ${strategy.trade.symbol}`,
+        `SL ${strategy.risk?.stopLossPercent ? `${strategy.risk.stopLossPercent}%` : "None"}`,
+        `Target ${strategy.risk?.targetPercent ? `${strategy.risk.targetPercent}%` : "None"}`
+      ].filter(Boolean).join(" • ");
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto px-4 lg:px-8">
@@ -379,7 +392,9 @@ export const StrategyDetails: React.FC = () => {
             </Badge>
           </div>
           <p className="text-slate-400 text-xs mt-1">
-            {formatStrategyType(strategy.strategyType)} • {strategy.mode} • {strategy.trade?.symbol || "-"} • {formatTradeSide(strategy.trade?.side)} • Qty {strategy.trade?.quantity || 0}
+            {strategy.strategyType === "STRADDLE_AVERAGING"
+              ? `${formatStrategyType(strategy.strategyType)} • ${strategy.mode} • ${strategy.symbol} ${strategy.trade?.expiry || ""} • ATM CE+PE • ${strategy.trade?.initialLots ?? 1}L ×${strategy.trade?.quantityMultiplier ?? 2} (max ${strategy.trade?.maxDoublings ?? 3} doublings)`
+              : `${formatStrategyType(strategy.strategyType)} • ${strategy.mode} • ${strategy.trade?.symbol || "-"} • ${formatTradeSide(strategy.trade?.side)} • Qty ${strategy.trade?.quantity || 0}`}
           </p>
         </div>
 
@@ -417,6 +432,51 @@ export const StrategyDetails: React.FC = () => {
         </div>
       )}
 
+      {/* Strategy-Specific Monitor (e.g. STRADDLE_AVERAGING) OR Default Monitor Grid */}
+      {strategyConfig?.MonitorComponent ? (
+        <div className="space-y-6">
+          <strategyConfig.MonitorComponent
+            strategy={strategy}
+            runtimeStatus={runtimeStatus}
+            positions={positions}
+            orders={orders}
+            logs={logs}
+            realtimeConnected={realtimeConnected}
+            replaySession={replaySession}
+            chartHeight={chartHeight}
+          />
+
+          {/* Collapsible Underlying 5m Chart (clearly distinguished from Combined Premium Chart) */}
+          <Card className="border-slate-800 bg-slate-900/30 p-4">
+            <button
+              type="button"
+              onClick={() => setShowUnderlyingChart(!showUnderlyingChart)}
+              className="w-full flex items-center justify-between text-slate-300 hover:text-white transition-colors"
+            >
+              <span className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
+                <LineChart className="h-4 w-4 text-indigo-400" />
+                Underlying {strategy.symbol} 5m Index Chart (Reference Only)
+              </span>
+              {showUnderlyingChart ? (
+                <ChevronUp className="h-4 w-4 text-slate-400" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-slate-400" />
+              )}
+            </button>
+            {showUnderlyingChart && (
+              <div className="mt-4 pt-3 border-t border-slate-800/70">
+                <CandleChart
+                  candles={candles}
+                  isLoading={isCandlesLoading || (isCandlesFetching && candles.length === 0)}
+                  height={320}
+                  emptyMessage="No underlying candle data available yet"
+                />
+              </div>
+            )}
+          </Card>
+        </div>
+      ) : (
+      <>
       {/* Main Monitor Grid (Chart at the top, Controls at the bottom) */}
       <div className="flex flex-col gap-6">
         {/* Top Chart Row */}
@@ -426,7 +486,7 @@ export const StrategyDetails: React.FC = () => {
               <div>
                 <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                   <LineChart className="h-4.5 w-4.5 text-indigo-400" />
-                  {(strategy.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL" ? strategy.symbol : (strategy.trade?.symbol || "Strategy"))} 5m Candles
+                  {(isDynamicUnderlying ? strategy.symbol : (strategy.trade?.symbol || "Strategy"))} 5m Candles
                 </h3>
                 <p className="text-slate-500 text-[10px] mt-0.5">
                   Refreshing every 30 seconds
@@ -441,7 +501,7 @@ export const StrategyDetails: React.FC = () => {
             </div>
 
             <div className="flex-grow flex flex-col justify-center min-h-[300px]">
-              {!(strategy.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL" ? strategy.rules?.underlyingToken : strategy.trade?.token) ? (
+              {!(isDynamicUnderlying ? strategy.rules?.underlyingToken : strategy.trade?.token) ? (
                 <div className="flex flex-col items-center justify-center h-[300px] border border-slate-800 rounded-xl bg-slate-950/20 text-slate-400 text-xs space-y-2">
                   <AlertCircle className="h-8 w-8 text-slate-500" />
                   <span>Select a trade instrument to view candles</span>
@@ -837,6 +897,8 @@ export const StrategyDetails: React.FC = () => {
         {/* Live Logs */}
         <StrategyLogs logs={logs} isPolling={isRunning} />
       </div>
+      </>
+      )}
 
       {/* Collapsible Config Section */}
       <Card className="border-slate-800 bg-slate-950/20 p-4">
@@ -923,6 +985,9 @@ export const StrategyDetails: React.FC = () => {
           strategyId={strategy.id}
           brokerAccountId={strategy.brokerAccountId || ""}
           symbol={strategy.symbol}
+          strategyType={strategy.strategyType}
+          defaultExpiry={strategy.trade?.expiry}
+          onSessionChange={setReplaySession}
         />
       )}
     </div>

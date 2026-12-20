@@ -22,4 +22,10 @@ export interface StrategyFormValues {
   strategyType?: string;
   squareOffTime?: string;
   rewardRatio?: number;
+  straddleEntryDropPoints?: string | number;
+  straddleInitialLots?: string | number;
+  straddleQuantityMultiplier?: string | number;
+  straddleMaxDoublings?: string | number;
+  straddleSingleEntryTarget?: string | number;
+  straddleAveragedEntryTarget?: string | number;
 }

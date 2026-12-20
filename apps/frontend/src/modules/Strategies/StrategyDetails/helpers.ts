@@ -12,6 +12,8 @@ export const formatStrategyType = (strategyType?: string): string => {
       return "Price Breakout";
     case "HIGH_LOW_BREAKOUT_REVERSAL":
       return "High/Low Breakout Reversal";
+    case "STRADDLE_AVERAGING":
+      return "Straddle Averaging";
     default:
       return toTitleCase(strategyType);
   }
@@ -24,6 +26,8 @@ export const formatRuleType = (ruleType?: string): string => {
       return "Underlying Cross Above";
     case "UNDERLYING_CROSS_BELOW":
       return "Underlying Cross Below";
+    case "STRADDLE_AVERAGING":
+      return "Straddle Averaging";
     default:
       return toTitleCase(ruleType);
   }

@@ -172,6 +172,8 @@ export class AngelInstrumentProvider {
           symbol: instrument.symbol,
           strike: Number(instrument.strike) / 100,
           optionType,
+          expiry: instrument.expiry,
+          lotSize: Number(instrument.lotsize),
         };
       })
       .filter((instrument) => {

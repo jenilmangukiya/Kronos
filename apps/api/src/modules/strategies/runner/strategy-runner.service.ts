@@ -7,6 +7,8 @@ import { liveTickStore } from "../../market-data/live/live-tick.store.js";
 import { realtimeService } from "../../realtime/realtime.service.js";
 import { liveMarketDataService } from "../../market-data/live/live-market-data.service.js";
 import { replaySessions } from "../../market-replay/replay.session.js";
+import { straddleLiveCoordinator } from "./handlers/straddle-averaging/live-coordinator.js";
+import { STRADDLE_AVERAGING_STRATEGY_TYPE } from "./handlers/straddle-averaging/types.js";
 
 export class StrategyRunnerService {
   private interval: NodeJS.Timeout | null = null;
@@ -24,8 +26,15 @@ export class StrategyRunnerService {
     }
 
     this.interval = setInterval(() => {
+      straddleLiveCoordinator.onTimerTick(Date.now());
       void this.runOnce();
     }, 1000);
+
+    void straddleLiveCoordinator
+      .recoverRunningStrategies(this.app)
+      .catch((err) => {
+        this.app.log.error(err, "[Strategy Runner] Straddle restart recovery failed");
+      });
 
     this.app.log.info("[Strategy Runner] Started");
   }
@@ -37,6 +46,7 @@ export class StrategyRunnerService {
 
     clearInterval(this.interval);
     this.interval = null;
+    straddleLiveCoordinator.shutdown();
 
     this.app.log.info("[Strategy Runner] Stopped");
   }
@@ -82,6 +92,12 @@ export class StrategyRunnerService {
     const activeReplay = replaySessions.get(strategy.id);
     if (activeReplay) {
       // Skip live/paper evaluation while a replay session is active for this strategy
+      return;
+    }
+
+    if (strategy.strategyType === STRADDLE_AVERAGING_STRATEGY_TYPE) {
+      // STRADDLE_AVERAGING is strictly event-driven via StraddleLiveCoordinator;
+      // never evaluate it through the 1-second polling runner.
       return;
     }
 

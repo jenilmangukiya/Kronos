@@ -4,10 +4,299 @@ import { AppError } from "../../errors/app-error.js";
 import { liveTickStore } from "../market-data/live/live-tick.store.js";
 import type { CreatePaperOrderInput, ExitPaperPositionInput } from "./types.js";
 
+export type PaperTradingTx = Parameters<
+  Parameters<FastifyInstance["db"]["$transaction"]>[0]
+>[0];
+
 export class PaperTradingService {
   constructor(private readonly db: FastifyInstance["db"]) {}
 
+  static calculateWeightedAveragePrice(
+    existingAvgPrice: number,
+    existingQuantity: number,
+    fillPrice: number,
+    additionalQuantity: number,
+  ): number {
+    const newQuantity = existingQuantity + additionalQuantity;
+    return (
+      (existingAvgPrice * existingQuantity + fillPrice * additionalQuantity) /
+      newQuantity
+    );
+  }
+
+  static calculateRealizedPnl(
+    side: "LONG" | "SHORT",
+    avgPrice: number,
+    exitPrice: number,
+    quantity: number,
+  ): number {
+    return side === "LONG"
+      ? (exitPrice - avgPrice) * quantity
+      : (avgPrice - exitPrice) * quantity;
+  }
+
+  /**
+   * Transaction-aware order creation primitive for callers managing an outer
+   * Prisma transaction (e.g. atomic multi-leg executions). Requires an explicit
+   * positive price and never creates a nested transaction or fetches live ticks.
+   */
+  async createOrderWithTx(
+    tx: PaperTradingTx,
+    userId: string,
+    input: CreatePaperOrderInput,
+    explicitPrice: number,
+    executedAt: Date = new Date(),
+  ) {
+    const price = explicitPrice;
+
+    if (!Number.isFinite(price) || price <= 0) {
+      throw new AppError(
+        "Valid price not available for paper order",
+        400,
+        "PAPER_ORDER_PRICE_MISSING",
+      );
+    }
+
+    const existingPosition = await tx.paperPosition.findFirst({
+      where: {
+        userId,
+        token: input.token,
+        status: "OPEN",
+        strategyId: input.strategyId ?? null,
+      },
+    });
+
+    if (!existingPosition) {
+      const positionSide = input.side === "BUY" ? "LONG" : "SHORT";
+      const order = await tx.paperOrder.create({
+        data: {
+          userId,
+          strategyId: input.strategyId,
+          brokerAccountId: input.brokerAccountId,
+          instrumentType: input.instrumentType,
+          token: input.token,
+          symbol: input.symbol,
+          exchangeType: input.exchangeType,
+          exchange: input.exchange,
+          side: input.side,
+          quantity: input.quantity,
+          price,
+          status: "FILLED",
+        },
+      });
+
+      const position = await tx.paperPosition.create({
+        data: {
+          userId,
+          strategyId: input.strategyId,
+          brokerAccountId: input.brokerAccountId,
+          instrumentType: input.instrumentType,
+          token: input.token,
+          symbol: input.symbol,
+          exchangeType: input.exchangeType,
+          exchange: input.exchange,
+          side: positionSide,
+          quantity: input.quantity,
+          avgPrice: price,
+          status: "OPEN",
+        },
+      });
+
+      return { order, position };
+    }
+
+    if (
+      (existingPosition.side === "LONG" && input.side === "BUY") ||
+      (existingPosition.side === "SHORT" && input.side === "SELL")
+    ) {
+      const newQuantity = existingPosition.quantity + input.quantity;
+      const newAvgPrice = PaperTradingService.calculateWeightedAveragePrice(
+        existingPosition.avgPrice,
+        existingPosition.quantity,
+        price,
+        input.quantity,
+      );
+
+      const order = await tx.paperOrder.create({
+        data: {
+          userId,
+          strategyId: input.strategyId,
+          brokerAccountId: input.brokerAccountId,
+          instrumentType: input.instrumentType,
+          token: input.token,
+          symbol: input.symbol,
+          exchangeType: input.exchangeType,
+          exchange: input.exchange,
+          side: input.side,
+          quantity: input.quantity,
+          price,
+          status: "FILLED",
+        },
+      });
+
+      const position = await tx.paperPosition.update({
+        where: { id: existingPosition.id },
+        data: {
+          quantity: newQuantity,
+          avgPrice: newAvgPrice,
+        },
+      });
+
+      return { order, position };
+    }
+
+    if (input.quantity > existingPosition.quantity) {
+      throw new AppError(
+        existingPosition.side === "LONG"
+          ? "Sell quantity cannot be greater than open long quantity"
+          : "Buy quantity cannot be greater than open short quantity",
+        400,
+        existingPosition.side === "LONG"
+          ? "PAPER_SELL_QUANTITY_TOO_HIGH"
+          : "PAPER_BUY_QUANTITY_TOO_HIGH",
+      );
+    }
+
+    const realizedPnl = PaperTradingService.calculateRealizedPnl(
+      existingPosition.side,
+      existingPosition.avgPrice,
+      price,
+      input.quantity,
+    );
+    const remainingQuantity = existingPosition.quantity - input.quantity;
+
+    const order = await tx.paperOrder.create({
+      data: {
+        userId,
+        strategyId: input.strategyId,
+        brokerAccountId: input.brokerAccountId,
+        instrumentType: input.instrumentType,
+        token: input.token,
+        symbol: input.symbol,
+        exchangeType: input.exchangeType,
+        exchange: input.exchange,
+        side: input.side,
+        quantity: input.quantity,
+        price,
+        status: "FILLED",
+      },
+    });
+
+    const position = await tx.paperPosition.update({
+      where: { id: existingPosition.id },
+      data: {
+        quantity: remainingQuantity,
+        status: remainingQuantity === 0 ? "CLOSED" : "OPEN",
+        realizedPnl: existingPosition.realizedPnl + realizedPnl,
+        closedAt: remainingQuantity === 0 ? executedAt : null,
+      },
+    });
+
+    return { order, position, realizedPnl };
+  }
+
+  /**
+   * Transaction-aware full position exit primitive for callers managing an
+   * outer Prisma transaction. Requires an explicit positive exit price and
+   * never fetches live ticks or starts a nested transaction.
+   */
+  async exitPositionWithTx(
+    tx: PaperTradingTx,
+    userId: string,
+    positionId: string,
+    explicitPrice: number,
+    closedAt: Date = new Date(),
+  ) {
+    if (!Number.isFinite(explicitPrice) || explicitPrice <= 0) {
+      throw new AppError(
+        "Valid exit price not available",
+        400,
+        "PAPER_EXIT_PRICE_MISSING",
+      );
+    }
+
+    const position = await tx.paperPosition.findFirst({
+      where: {
+        id: positionId,
+        userId,
+        status: "OPEN",
+      },
+    });
+
+    if (!position) {
+      throw new AppError(
+        "Open paper position not found",
+        404,
+        "PAPER_POSITION_NOT_FOUND",
+      );
+    }
+
+    const exitSide = position.side === "LONG" ? "SELL" : "BUY";
+    const pnl = PaperTradingService.calculateRealizedPnl(
+      position.side,
+      position.avgPrice,
+      explicitPrice,
+      position.quantity,
+    );
+
+    const order = await tx.paperOrder.create({
+      data: {
+        userId,
+        brokerAccountId: position.brokerAccountId,
+        instrumentType: position.instrumentType,
+        token: position.token,
+        symbol: position.symbol,
+        exchangeType: position.exchangeType,
+        exchange: position.exchange,
+        side: exitSide,
+        quantity: position.quantity,
+        price: explicitPrice,
+        status: "FILLED",
+        strategyId: position.strategyId,
+      },
+    });
+
+    const closedPosition = await tx.paperPosition.update({
+      where: { id: position.id },
+      data: {
+        quantity: 0,
+        status: "CLOSED",
+        realizedPnl: position.realizedPnl + pnl,
+        closedAt,
+      },
+    });
+
+    return {
+      order,
+      position: closedPosition,
+      realizedPnl: pnl,
+    };
+  }
+
+  private async assertNotStraddleAveragingStrategy(
+    strategyId: string | null | undefined,
+    code: string,
+    message: string,
+  ): Promise<void> {
+    if (!strategyId) {
+      return;
+    }
+    const strategy = await this.db.strategy.findUnique({
+      where: { id: strategyId },
+      select: { strategyType: true },
+    });
+    if (strategy?.strategyType === "STRADDLE_AVERAGING") {
+      throw new AppError(message, 403, code);
+    }
+  }
+
   async createOrder(userId: string, input: CreatePaperOrderInput) {
+    await this.assertNotStraddleAveragingStrategy(
+      input.strategyId,
+      "STRADDLE_MANUAL_ORDER_FORBIDDEN",
+      "Manual single-leg paper orders are not allowed for STRADDLE_AVERAGING strategies",
+    );
+
     const price = input.price ?? this.getLivePrice(input);
 
     if (!price || price <= 0) {
@@ -110,6 +399,12 @@ export class PaperTradingService {
       );
     }
 
+    await this.assertNotStraddleAveragingStrategy(
+      position.strategyId,
+      "STRADDLE_SINGLE_LEG_EXIT_FORBIDDEN",
+      "Cannot independently exit a single leg of a STRADDLE_AVERAGING strategy; use paired exit",
+    );
+
     const livePrice =
       input.price ??
       liveTickStore.getTick(
@@ -173,6 +468,12 @@ export class PaperTradingService {
     strategyId: string,
     price?: number,
   ) {
+    await this.assertNotStraddleAveragingStrategy(
+      strategyId,
+      "STRADDLE_PAIRED_EXIT_REQUIRED",
+      "Generic single-position exit is not allowed for STRADDLE_AVERAGING strategies; use paired exit",
+    );
+
     const position = await this.db.paperPosition.findFirst({
       where: {
         userId,

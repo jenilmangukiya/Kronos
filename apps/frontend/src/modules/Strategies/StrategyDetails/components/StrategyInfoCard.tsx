@@ -31,8 +31,9 @@ export const StrategyInfoCard: React.FC<StrategyInfoCardProps> = ({ strategy }) 
     : "Never";
 
   const isOption = strategy.instrumentType === "OPTION";
+  const isStraddle = strategy.strategyType === "STRADDLE_AVERAGING";
   const lotSize = strategy.symbol.toUpperCase().includes("BANKNIFTY") ? 15 : strategy.symbol.toUpperCase().includes("NIFTY") ? 65 : 1;
-  const lots = strategy.trade.quantity / lotSize;
+  const lots = typeof strategy.trade?.quantity === "number" ? strategy.trade.quantity / lotSize : 0;
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -97,6 +98,40 @@ export const StrategyInfoCard: React.FC<StrategyInfoCardProps> = ({ strategy }) 
         })()}
 
         {/* Trade Asset details */}
+        {isStraddle ? (
+          <Card className="border-slate-800 bg-slate-900/40 p-4 space-y-3">
+            <h4 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+              <TrendingUp className="h-4.5 w-4.5 text-indigo-400" />
+              Paired Option Execution
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 gap-3 text-xs border-t border-slate-800/60 pt-3">
+              <div>
+                <span className="text-slate-400 block font-medium">Action / Legs</span>
+                <Badge variant="success" className="mt-0.5 !px-2 !py-0">
+                  BUY ATM CE + PE
+                </Badge>
+              </div>
+              <div>
+                <span className="text-slate-400 block font-medium">Option Expiry</span>
+                <span className="text-slate-100 font-mono font-bold mt-0.5 block">
+                  {strategy.trade?.expiry || "-"}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400 block font-medium">Lot Progression</span>
+                <span className="text-slate-100 font-mono font-bold mt-0.5 block">
+                  {strategy.trade?.initialLots ?? 1}L ×{strategy.trade?.quantityMultiplier ?? 2} (max {strategy.trade?.maxDoublings ?? 3} doublings)
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400 block font-medium">Exchange</span>
+                <span className="text-slate-300 mt-0.5 block">
+                  {strategy.trade?.exchange || "NFO"} (ID: {strategy.trade?.exchangeType ?? 2})
+                </span>
+              </div>
+            </div>
+          </Card>
+        ) : (
         <Card className="border-slate-800 bg-slate-900/40 p-4 space-y-3">
           <h4 className="text-sm font-bold text-slate-100 flex items-center gap-2">
             <TrendingUp className="h-4.5 w-4.5 text-indigo-400" />
@@ -141,8 +176,39 @@ export const StrategyInfoCard: React.FC<StrategyInfoCardProps> = ({ strategy }) 
             </div>
           </div>
         </Card>
+        )}
 
         {/* Risk details */}
+        {isStraddle ? (
+          <Card className="border-slate-800 bg-slate-900/40 p-4 space-y-3">
+            <h4 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+              <Shield className="h-4.5 w-4.5 text-emerald-400" />
+              Exit & Risk Profile
+            </h4>
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-2 lg:grid-cols-4 gap-2 text-xs border-t border-slate-800/60 pt-3">
+              <div>
+                <span className="text-slate-400 block font-medium">Stop Loss</span>
+                <span className="text-amber-400 font-semibold mt-0.5 block">None</span>
+              </div>
+              <div>
+                <span className="text-slate-400 block font-medium">Single Target</span>
+                <span className="text-emerald-400 font-semibold mt-0.5 block">
+                  +{strategy.rules?.singleEntryTarget ?? 50} pts
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400 block font-medium">Averaged Target</span>
+                <span className="text-emerald-400 font-semibold mt-0.5 block">
+                  +{strategy.rules?.averagedEntryTarget ?? 10} pts
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400 block font-medium">Cycle Policy</span>
+                <span className="text-blue-400 font-semibold mt-0.5 block">1 Cycle / Day</span>
+              </div>
+            </div>
+          </Card>
+        ) : (
         <Card className="border-slate-800 bg-slate-900/40 p-4 space-y-3">
           <h4 className="text-sm font-bold text-slate-100 flex items-center gap-2">
             <Shield className="h-4.5 w-4.5 text-emerald-400" />
@@ -186,6 +252,7 @@ export const StrategyInfoCard: React.FC<StrategyInfoCardProps> = ({ strategy }) 
             </div>
           </div>
         </Card>
+        )}
       </div>
     </div>
   );

@@ -5,7 +5,7 @@ import { Card } from "../../../components/ui/Card";
 import { Badge } from "../../../components/ui/Badge";
 import { Spinner } from "../../../components/ui/Spinner";
 import { Table, TableBody, TableCell, TableHeadCell, TableHeader, TableRow } from "../../../components/ui/Table";
-import { Shield, TrendingUp, AlertTriangle, CheckCircle2, UserCheck } from "lucide-react";
+import { Shield, AlertTriangle, CheckCircle2, UserCheck } from "lucide-react";
 import { formatDate } from "../../../utils/format";
 
 export const DashboardHome: React.FC = () => {
@@ -57,17 +57,6 @@ export const DashboardHome: React.FC = () => {
           </div>
         </Card>
 
-        <Card hoverable className="flex items-center gap-5 border-slate-800/60 bg-gradient-to-br from-slate-900/40 to-slate-900/10">
-          <div className="h-12 w-12 rounded-xl bg-emerald-600/10 text-emerald-400 flex items-center justify-center border border-emerald-500/10">
-            <TrendingUp className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Option Chain</p>
-            <Link to="/dashboard/option-chain" className="inline-flex items-center text-sm font-semibold text-blue-500 hover:text-blue-400 transition-colors mt-2 gap-1">
-              Analyze NIFTY Expiries →
-            </Link>
-          </div>
-        </Card>
       </div>
 
       <div className="space-y-4">

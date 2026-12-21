@@ -63,9 +63,13 @@ export const useStrategyCreate = () => {
     enabled: isEditMode,
   });
 
-  // Find active account where hasSession === true and sessionExpired === false
+  // Strategy market data and replay history use Angel One. FYERS is only used
+  // server-side as a fallback for expired option contracts/candles.
   const activeAccount = brokerAccounts.find(
-    (acc) => acc.hasSession === true && acc.sessionExpired === false
+    (acc) =>
+      acc.broker === "ANGEL_ONE" &&
+      acc.hasSession === true &&
+      acc.sessionExpired === false,
   );
 
   const brokerAccountId = activeAccount?.id || "";

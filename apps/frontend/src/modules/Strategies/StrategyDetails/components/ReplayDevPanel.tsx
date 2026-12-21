@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Play, Square, Terminal, Shield, RefreshCw, Clock, TrendingUp, Coins, Compass, Activity } from "lucide-react";
+import { Play, Square, Terminal, Shield, RefreshCw, Clock, TrendingUp, Coins, Compass, Activity, AlertCircle } from "lucide-react";
 import { axiosAuth } from "../../../../services/api/axios";
+import { useBrokerAccounts } from "../../../../services/broker/BrokerQueries";
 import { Card } from "../../../../components/ui/Card";
 import { Badge } from "../../../../components/ui/Badge";
 import { Spinner } from "../../../../components/ui/Spinner";
@@ -73,6 +74,21 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
   defaultExpiry,
   onSessionChange,
 }) => {
+  const { data: brokerAccounts = [], isLoading: isBrokerAccountsLoading } =
+    useBrokerAccounts();
+  const replayAccount = brokerAccounts.find(
+    (account) => account.id === brokerAccountId,
+  );
+  const replayBlockReason = isBrokerAccountsLoading
+    ? null
+    : !replayAccount
+      ? "The strategy's broker account is unavailable. Edit the strategy and select an active Angel One account."
+      : replayAccount.broker !== "ANGEL_ONE"
+        ? `Replay history currently requires Angel One for underlying candles. This strategy uses ${replayAccount.broker}; edit and save it with an active Angel One account before starting replay.`
+        : !replayAccount.hasSession || replayAccount.sessionExpired
+          ? "The Angel One session is missing or expired. Reconnect Angel One before starting replay."
+          : null;
+
   const getYesterdayDateString = () => {
     const date = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const yyyy = date.getFullYear();
@@ -374,8 +390,8 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
 
   // Handle Start Replay
   const handleStart = async () => {
-    if (!brokerAccountId) {
-      setError("Active broker account is required to start replay.");
+    if (!brokerAccountId || replayBlockReason) {
+      setError(replayBlockReason || "An active Angel One account is required to start replay.");
       return;
     }
     setIsLoading(true);
@@ -688,6 +704,12 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
       )}
 
       {/* Control Actions Row */}
+      {!isReplayRunning && replayBlockReason && (
+        <div className="bg-amber-500/10 border border-amber-500/20 text-amber-200 text-xs p-3.5 rounded-lg flex items-start gap-2.5">
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
+          <p>{replayBlockReason}</p>
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-5 gap-3.5 items-end">
         {/* Date Selector */}
         <div className="space-y-1.5">
@@ -747,7 +769,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
           {!isReplayRunning ? (
             <button
               onClick={handleStart}
-              disabled={isLoading || !brokerAccountId}
+              disabled={isLoading || isBrokerAccountsLoading || !brokerAccountId || Boolean(replayBlockReason)}
               className="w-full bg-amber-500 hover:bg-amber-600 active:scale-[0.98] text-slate-950 font-black text-xs py-2.5 rounded-lg flex items-center justify-center gap-2 shadow-lg shadow-amber-500/10 hover:shadow-amber-500/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 uppercase tracking-wider"
             >
               {isLoading ? (

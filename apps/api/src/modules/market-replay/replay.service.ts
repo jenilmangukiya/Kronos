@@ -20,6 +20,7 @@ import {
 import { fyersHistoricalProvider } from "../broker/clients/fyers-historical.provider.js";
 import { resolveFyersHistoricalLotSize } from "./fyers-lot-size.js";
 import { reserveFyersExpiredRequest } from "./fyers-request-quota.js";
+import { assertReplayMarketDataAccount } from "./replay-account.js";
 
 function formatReplayTime(timestamp: number | string | null | undefined): string {
   if (!timestamp) return "";
@@ -278,6 +279,21 @@ export class ReplayService {
   }
 
   async startReplay(userId: string, input: StartReplayInput): Promise<ReplaySession> {
+    const strategy = await this.app.db.strategy.findFirst({
+      where: { id: input.strategyId, userId },
+    });
+    if (!strategy) {
+      throw new AppError("Strategy not found", 404, "STRATEGY_NOT_FOUND");
+    }
+
+    const brokerAccount = await this.app.db.brokerAccount.findFirst({
+      where: { id: input.brokerAccountId, userId },
+    });
+    if (!brokerAccount) {
+      throw new AppError("Broker account not found", 404, "BROKER_ACCOUNT_NOT_FOUND");
+    }
+    assertReplayMarketDataAccount(brokerAccount);
+
     const existingSession = replaySessions.get(input.strategyId);
     if (existingSession) {
       if (existingSession.isRunning) {
@@ -294,11 +310,7 @@ export class ReplayService {
     let yesterdayHigh = input.yesterdayHigh ?? 0;
     let yesterdayLow = input.yesterdayLow ?? 0;
 
-    const strategy = await this.app.db.strategy.findUnique({
-      where: { id: input.strategyId },
-    });
-
-    if (strategy && strategy.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL") {
+    if (strategy.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL") {
       if (!yesterdayHigh || !yesterdayLow) {
         if (!input.date) {
           throw new AppError("Replay date is required to fetch yesterday's High/Low.", 400, "INVALID_INPUT");
@@ -831,32 +843,15 @@ export class ReplayService {
       );
     }
 
-    const brokerAccount = await this.app.db.brokerAccount.findUnique({
-      where: { id: session.brokerAccountId },
+    const brokerAccount = await this.app.db.brokerAccount.findFirst({
+      where: { id: session.brokerAccountId, userId },
     });
 
     if (!brokerAccount) {
       throw new AppError("Broker account not found", 404, "BROKER_ACCOUNT_NOT_FOUND");
     }
 
-    if (brokerAccount.broker !== "ANGEL_ONE") {
-      throw new AppError(
-        "Only Angel One market data is supported currently",
-        400,
-        "MARKET_DATA_BROKER_NOT_SUPPORTED",
-      );
-    }
-
-    if (!brokerAccount.apiKey || !brokerAccount.accessToken) {
-      throw new AppError("Broker session is missing", 400, "BROKER_SESSION_MISSING");
-    }
-
-    if (
-      !brokerAccount.tokenExpiresAt ||
-      brokerAccount.tokenExpiresAt <= new Date()
-    ) {
-      throw new AppError("Broker session expired", 401, "BROKER_SESSION_EXPIRED");
-    }
+    assertReplayMarketDataAccount(brokerAccount);
 
     const indexInstrument = angelInstrumentProvider.getIndexInstrument(input.symbol);
 

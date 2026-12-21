@@ -41,6 +41,7 @@ export class StrategyService {
     }
 
     this.validateStrategy(input);
+    await this.assertAngelBrokerAccount(userId, input.brokerAccountId);
 
     const strategy = await this.db.strategy.create({
       data: {
@@ -158,6 +159,11 @@ export class StrategyService {
         throw new AppError("Strategy not found", 404, "STRATEGY_NOT_FOUND");
       }
 
+      await this.assertAngelBrokerAccount(
+        userId,
+        input.brokerAccountId ?? existing.brokerAccountId,
+      );
+
       if (existing.status === "RUNNING") {
         throw new AppError(
           "Stop strategy before editing",
@@ -230,6 +236,7 @@ export class StrategyService {
           return tx.strategy.update({
             where: { id: strategyId },
             data: {
+              brokerAccountId: input.brokerAccountId ?? latest.brokerAccountId,
               name: input.name,
               symbol: input.symbol,
               strategyType: input.strategyType,
@@ -259,6 +266,7 @@ export class StrategyService {
       const strategy = await this.db.strategy.update({
         where: { id: strategyId },
         data: {
+          brokerAccountId: input.brokerAccountId ?? existing.brokerAccountId,
           name: input.name,
           symbol: input.symbol,
           strategyType: input.strategyType,
@@ -1003,6 +1011,32 @@ export class StrategyService {
     ]);
 
     return updated;
+  }
+
+  private async assertAngelBrokerAccount(
+    userId: string,
+    brokerAccountId: string | null | undefined,
+  ) {
+    if (!brokerAccountId) return;
+
+    const account = await this.db.brokerAccount.findFirst({
+      where: { id: brokerAccountId, userId },
+      select: { broker: true },
+    });
+    if (!account) {
+      throw new AppError(
+        "Broker account not found",
+        404,
+        "BROKER_ACCOUNT_NOT_FOUND",
+      );
+    }
+    if (account.broker !== "ANGEL_ONE") {
+      throw new AppError(
+        "Select an Angel One account for strategy market data and replay",
+        400,
+        "STRATEGY_BROKER_NOT_SUPPORTED",
+      );
+    }
   }
 
   private validateStrategy(input: CreateStrategyInput | UpdateStrategyInput, existing?: any) {

@@ -19,6 +19,7 @@ import {
   hasUnresolvedOpenPositions,
 } from "./runner/handlers/straddle-averaging/engine.js";
 import { straddleLiveCoordinator } from "./runner/handlers/straddle-averaging/live-coordinator.js";
+import { replaySessions, stopReplaySession } from "../market-replay/replay.session.js";
 import {
   STRADDLE_AVERAGING_STRATEGY_TYPE,
   type StraddleAveragingState,
@@ -85,6 +86,66 @@ export class StrategyService {
     }
 
     return strategy;
+  }
+
+  async delete(userId: string, strategyId: string) {
+    const deletedStrategy = await this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "strategies" WHERE id = ${strategyId} AND user_id = ${userId} FOR UPDATE`;
+
+      const strategy = await tx.strategy.findFirst({
+        where: { id: strategyId, userId },
+      });
+      if (!strategy) {
+        throw new AppError("Strategy not found", 404, "STRATEGY_NOT_FOUND");
+      }
+      if (strategy.status === "RUNNING") {
+        throw new AppError(
+          "Stop the strategy before deleting it",
+          409,
+          "STRATEGY_DELETE_RUNNING_NOT_ALLOWED",
+        );
+      }
+
+      const openPosition = await tx.paperPosition.findFirst({
+        where: { userId, strategyId, status: "OPEN" },
+        select: { id: true },
+      });
+      if (openPosition) {
+        throw new AppError(
+          "Close all open paper positions before deleting this strategy",
+          409,
+          "STRATEGY_DELETE_OPEN_POSITIONS_NOT_ALLOWED",
+        );
+      }
+
+      const replaySession = replaySessions.get(strategyId);
+      if (replaySession?.userId === userId) {
+        stopReplaySession(replaySession);
+      }
+
+      // Keep trade history while removing its reference to the deleted strategy.
+      await tx.paperOrder.updateMany({
+        where: { userId, strategyId },
+        data: { strategyId: null },
+      });
+      await tx.paperPosition.updateMany({
+        where: { userId, strategyId },
+        data: { strategyId: null },
+      });
+
+      return tx.strategy.delete({ where: { id: strategyId } });
+    });
+
+    straddleLiveCoordinator.unregisterStrategy(strategyId);
+    realtimeService.publishStrategyDataChanged(strategyId, [
+      "logs",
+      "orders",
+      "positions",
+      "strategy",
+      "runtime",
+    ]);
+
+    return { success: true, id: deletedStrategy.id };
   }
 
   async update(userId: string, strategyId: string, input: UpdateStrategyInput) {

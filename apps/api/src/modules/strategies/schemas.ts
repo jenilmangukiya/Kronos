@@ -55,6 +55,11 @@ export const strategyParamsSchema = z.object({
   id: z.string().min(1),
 });
 
+export const deleteStrategyResponseSchema = z.object({
+  success: z.boolean(),
+  id: z.string(),
+});
+
 export const anyResponseSchema = z.any();
 
 export type CreateStrategyBodyInput = z.infer<typeof createStrategyBodySchema>;

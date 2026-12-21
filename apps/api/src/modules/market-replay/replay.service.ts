@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { replaySessions } from "./replay.session.js";
+import { replaySessions, stopReplaySession } from "./replay.session.js";
 import { ReplaySession, StartReplayInput, ReplayCandle, ReplayPosition, ReplayLog } from "./replay.types.js";
 import { AppError } from "../../errors/app-error.js";
 import { AngelMarketDataProvider } from "../market-data/providers/angel.provider.js";
@@ -400,12 +400,7 @@ export class ReplayService {
         "REPLAY_SESSION_NOT_FOUND",
       );
     }
-    session.isRunning = false;
-    session.generation = (session.generation ?? 0) + 1;
-    session.logs = [];
-    session.positions = [];
-    liveTickStore.clearBroker(`replay_${session.strategyId}`);
-    replaySessions.delete(session.strategyId);
+    stopReplaySession(session);
   }
 
   async getSession(userId: string): Promise<any | null> {

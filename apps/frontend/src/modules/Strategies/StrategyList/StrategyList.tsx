@@ -1,6 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { Plus, AlertCircle, Info, Cpu } from "lucide-react";
+import { Plus, AlertCircle, Info, Cpu, CheckCircle2 } from "lucide-react";
 import { useStrategyList } from "./useStrategyList";
 import { StrategyTable } from "./components/StrategyTable";
 import { Card } from "../../../components/ui/Card";
@@ -15,8 +15,11 @@ export const StrategyList: React.FC = () => {
     error,
     actionError,
     setActionError,
+    actionSuccess,
+    setActionSuccess,
     handleStart,
     handleStop,
+    handleDelete,
     isActionLoading,
   } = useStrategyList();
 
@@ -84,6 +87,19 @@ export const StrategyList: React.FC = () => {
         </div>
       )}
 
+      {actionSuccess && (
+        <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-sm p-4 rounded-lg flex items-center gap-3">
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+          <p className="flex-1 text-xs">{actionSuccess}</p>
+          <button
+            onClick={() => setActionSuccess(null)}
+            className="text-emerald-300 hover:text-emerald-200 text-xs font-semibold px-2 py-1"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Main Content Area */}
       {isLoading ? (
         <div className="flex items-center justify-center py-24">
@@ -95,6 +111,7 @@ export const StrategyList: React.FC = () => {
             strategies={strategies}
             onStart={handleStart}
             onStop={handleStop}
+            onDelete={handleDelete}
             isActionLoading={isActionLoading}
           />
         </div>

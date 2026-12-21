@@ -8,6 +8,7 @@ import {
   createStrategyBodySchema,
   strategyParamsSchema,
   updateStrategyBodySchema,
+  deleteStrategyResponseSchema,
 } from "./schemas.js";
 
 export async function strategyRoutes(app: FastifyInstance) {
@@ -93,6 +94,23 @@ export async function strategyRoutes(app: FastifyInstance) {
         request.params.id,
         request.body,
       );
+    },
+  );
+
+  typedApp.delete(
+    "/strategies/:id",
+    {
+      preHandler: [app.authenticate],
+      schema: {
+        tags: ["Strategies"],
+        summary: "Delete a stopped strategy without open positions",
+        security: [{ bearerAuth: [] }],
+        params: strategyParamsSchema,
+        response: { 200: deleteStrategyResponseSchema },
+      },
+    },
+    async (request) => {
+      return strategyController.delete(request.user?.id, request.params.id);
     },
   );
 

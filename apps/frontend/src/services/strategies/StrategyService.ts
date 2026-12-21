@@ -4,6 +4,7 @@ import {
   CREATE_STRATEGY,
   GET_STRATEGY_BY_ID,
   UPDATE_STRATEGY,
+  DELETE_STRATEGY,
   START_STRATEGY,
   STOP_STRATEGY,
   STOP_EXIT_STRATEGY,
@@ -104,6 +105,15 @@ export const updateStrategy = async ({
   data: Partial<CreateStrategyRequest>;
 }): Promise<Strategy> => {
   const response = await axiosAuth.patch<Strategy>(UPDATE_STRATEGY(id), data);
+  return response.data;
+};
+
+export const deleteStrategy = async (
+  id: string,
+): Promise<{ success: boolean; id: string }> => {
+  const response = await axiosAuth.delete<{ success: boolean; id: string }>(
+    DELETE_STRATEGY(id),
+  );
   return response.data;
 };
 

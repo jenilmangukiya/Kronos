@@ -12,6 +12,7 @@ import {
   duplicateStrategy,
   getStrategyLogs,
   getStrategyRuntimeStatus,
+  deleteStrategy,
   Strategy,
   CreateStrategyRequest,
   StrategyLog,
@@ -70,6 +71,19 @@ export const useUpdateStrategy = (
       }
     },
     ...options,
+  });
+};
+
+export const useDeleteStrategy = () => {
+  const queryClient = useQueryClient();
+  return useMutation<{ success: boolean; id: string }, AxiosError, string>({
+    mutationFn: deleteStrategy,
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["strategies"] });
+      queryClient.removeQueries({ queryKey: ["strategies", variables] });
+      queryClient.invalidateQueries({ queryKey: ["paper-trading", "orders"] });
+      queryClient.invalidateQueries({ queryKey: ["paper-trading", "positions"] });
+    },
   });
 };
 

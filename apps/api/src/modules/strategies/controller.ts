@@ -29,6 +29,14 @@ export class StrategyController {
     return this.strategyService.getById(userId, strategyId);
   }
 
+  async delete(userId: string | undefined, strategyId: string) {
+    if (!userId) {
+      throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
+    }
+
+    return this.strategyService.delete(userId, strategyId);
+  }
+
   async update(
     userId: string | undefined,
     strategyId: string,

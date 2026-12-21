@@ -7,6 +7,7 @@ interface StrategyTableProps {
   strategies: Strategy[];
   onStart: (id: string) => void;
   onStop: (id: string) => void;
+  onDelete: (id: string) => void;
   isActionLoading: boolean;
 }
 
@@ -14,11 +15,12 @@ export const StrategyTable: React.FC<StrategyTableProps> = ({
   strategies,
   onStart,
   onStop,
+  onDelete,
   isActionLoading,
 }) => {
   const columns = useMemo(
-    () => getStrategyColumns(onStart, onStop, isActionLoading),
-    [onStart, onStop, isActionLoading]
+    () => getStrategyColumns(onStart, onStop, onDelete, isActionLoading),
+    [onStart, onStop, onDelete, isActionLoading]
   );
 
   return (

@@ -1,6 +1,6 @@
 import { ColumnDef } from "@tanstack/react-table";
 import { Link } from "react-router-dom";
-import { Play, Square, Eye } from "lucide-react";
+import { Play, Square, Eye, Trash2 } from "lucide-react";
 import { Strategy } from "../../../../services/strategies/StrategyService";
 import { Badge } from "../../../../components/ui/Badge";
 import { Button } from "../../../../components/ui/Button";
@@ -97,6 +97,7 @@ const formatTradeDetails = (strategy: Strategy) => {
 export const getStrategyColumns = (
   onStart: (id: string) => void,
   onStop: (id: string) => void,
+  onDelete: (id: string) => void,
   isActionLoading: boolean
 ): ColumnDef<Strategy>[] => [
   {
@@ -211,6 +212,17 @@ export const getStrategyColumns = (
               Start
             </Button>
           )}
+          <Button
+            variant="danger"
+            size="sm"
+            className="h-8 !px-2.5"
+            disabled={isActionLoading}
+            title="Delete strategy"
+            aria-label={`Delete ${strategy.name}`}
+            onClick={() => onDelete(strategy.id)}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
         </div>
       );
     },

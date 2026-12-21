@@ -321,7 +321,9 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
   // Poll current session status
   const pollSession = useCallback(async () => {
     try {
-      const response = await axiosAuth.get<ReplaySession>("/replay/session");
+      const response = await axiosAuth.get<ReplaySession>("/replay/session", {
+        params: { strategyId },
+      });
       if (response.data) {
         updateSession(response.data);
       } else {
@@ -337,7 +339,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
         return null;
       });
     }
-  }, [updateSession]);
+  }, [strategyId, updateSession]);
 
   // Poll session status exactly once on mount to handle page refreshes
   useEffect(() => {
@@ -408,6 +410,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
           symbol,
           interval: "1m",
           date,
+          strategyId,
         },
       });
 
@@ -418,7 +421,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
       setError(err?.response?.data?.error?.message || "Failed to start replay.");
       // Ensure session is cleared if start failed
       try {
-        await axiosAuth.post("/replay/stop");
+        await axiosAuth.post("/replay/stop", { strategyId });
       } catch {}
     } finally {
       setIsLoading(false);
@@ -431,7 +434,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
     setError(null);
     const snapshotBeforeStop = session;
     try {
-      await axiosAuth.post("/replay/stop");
+      await axiosAuth.post("/replay/stop", { strategyId });
       if (strategyType === "STRADDLE_AVERAGING" && snapshotBeforeStop) {
         const stoppedSnapshot: ReplaySession = {
           ...snapshotBeforeStop,
@@ -460,7 +463,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      await axiosAuth.post("/replay/pause");
+      await axiosAuth.post("/replay/pause", { strategyId });
       await pollSession();
     } catch (err: any) {
       setError(err?.response?.data?.error?.message || "Failed to pause replay.");
@@ -474,7 +477,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      await axiosAuth.post("/replay/resume");
+      await axiosAuth.post("/replay/resume", { strategyId });
       await pollSession();
     } catch (err: any) {
       setError(err?.response?.data?.error?.message || "Failed to resume replay.");
@@ -488,7 +491,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      await axiosAuth.post("/replay/step");
+      await axiosAuth.post("/replay/step", { strategyId });
       await pollSession();
     } catch (err: any) {
       setError(err?.response?.data?.error?.message || "Failed to step replay.");

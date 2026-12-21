@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { replaySessions, stopReplaySession } from "./replay.session.js";
+import { getReplaySessionForUser, replaySessions, stopReplaySession } from "./replay.session.js";
 import { ReplaySession, StartReplayInput, ReplayCandle, ReplayPosition, ReplayLog } from "./replay.types.js";
 import { AppError } from "../../errors/app-error.js";
 import { AngelMarketDataProvider } from "../market-data/providers/angel.provider.js";
@@ -269,13 +269,8 @@ export class ReplayService {
       low: candles[0].low,
     };
   }
-  private getSessionForUser(userId: string): ReplaySession | null {
-    for (const session of replaySessions.values()) {
-      if (session.userId === userId) {
-        return session;
-      }
-    }
-    return null;
+  private getSessionForUser(userId: string, strategyId: string): ReplaySession | null {
+    return getReplaySessionForUser(userId, strategyId);
   }
 
   async startReplay(userId: string, input: StartReplayInput): Promise<ReplaySession> {
@@ -403,8 +398,8 @@ export class ReplayService {
     return session;
   }
 
-  async stopReplay(userId: string): Promise<void> {
-    const session = this.getSessionForUser(userId);
+  async stopReplay(userId: string, strategyId: string): Promise<void> {
+    const session = this.getSessionForUser(userId, strategyId);
     if (!session) {
       throw new AppError(
         "No active replay session found for this user",
@@ -415,8 +410,8 @@ export class ReplayService {
     stopReplaySession(session);
   }
 
-  async getSession(userId: string): Promise<any | null> {
-    const session = this.getSessionForUser(userId);
+  async getSession(userId: string, strategyId: string): Promise<any | null> {
+    const session = this.getSessionForUser(userId, strategyId);
     if (!session) return null;
 
     const totalTrades = session.totalTrades ?? 0;
@@ -431,24 +426,24 @@ export class ReplayService {
     };
   }
 
-  async pauseReplay(userId: string): Promise<void> {
-    const session = this.getSessionForUser(userId);
+  async pauseReplay(userId: string, strategyId: string): Promise<void> {
+    const session = this.getSessionForUser(userId, strategyId);
     if (!session) {
       throw new AppError("No active replay session found for this user", 404, "REPLAY_SESSION_NOT_FOUND");
     }
     session.isPaused = true;
   }
 
-  async resumeReplay(userId: string): Promise<void> {
-    const session = this.getSessionForUser(userId);
+  async resumeReplay(userId: string, strategyId: string): Promise<void> {
+    const session = this.getSessionForUser(userId, strategyId);
     if (!session) {
       throw new AppError("No active replay session found for this user", 404, "REPLAY_SESSION_NOT_FOUND");
     }
     session.isPaused = false;
   }
 
-  async stepReplay(userId: string): Promise<void> {
-    const session = this.getSessionForUser(userId);
+  async stepReplay(userId: string, strategyId: string): Promise<void> {
+    const session = this.getSessionForUser(userId, strategyId);
     if (!session) {
       throw new AppError("No active replay session found for this user", 404, "REPLAY_SESSION_NOT_FOUND");
     }
@@ -832,9 +827,9 @@ export class ReplayService {
 
   async fetchHistoricalCandles(
     userId: string,
-    input: { symbol: string; interval: "1m" | "5m"; date: string }
+    input: { strategyId: string; symbol: string; interval: "1m" | "5m"; date: string }
   ): Promise<ReplayCandle[]> {
-    const session = this.getSessionForUser(userId);
+    const session = this.getSessionForUser(userId, input.strategyId);
     if (!session) {
       throw new AppError(
         "No active replay session found for this user",

@@ -15,43 +15,43 @@ export class ReplayController {
     return this.replayService.startReplay(userId, input);
   }
 
-  async stopReplay(userId: string | undefined) {
+  async stopReplay(userId: string | undefined, strategyId: string) {
     if (!userId) {
       throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
     }
-    await this.replayService.stopReplay(userId);
+    await this.replayService.stopReplay(userId, strategyId);
     return { success: true };
   }
 
-  async pauseReplay(userId: string | undefined) {
+  async pauseReplay(userId: string | undefined, strategyId: string) {
     if (!userId) {
       throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
     }
-    await this.replayService.pauseReplay(userId);
+    await this.replayService.pauseReplay(userId, strategyId);
     return { success: true };
   }
 
-  async resumeReplay(userId: string | undefined) {
+  async resumeReplay(userId: string | undefined, strategyId: string) {
     if (!userId) {
       throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
     }
-    await this.replayService.resumeReplay(userId);
+    await this.replayService.resumeReplay(userId, strategyId);
     return { success: true };
   }
 
-  async stepReplay(userId: string | undefined) {
+  async stepReplay(userId: string | undefined, strategyId: string) {
     if (!userId) {
       throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
     }
-    await this.replayService.stepReplay(userId);
+    await this.replayService.stepReplay(userId, strategyId);
     return { success: true };
   }
 
-  async getSession(userId: string | undefined) {
+  async getSession(userId: string | undefined, strategyId: string) {
     if (!userId) {
       throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
     }
-    const session = await this.replayService.getSession(userId);
+    const session = await this.replayService.getSession(userId, strategyId);
     if (!session) {
       throw new AppError("No active replay session found", 404, "REPLAY_SESSION_NOT_FOUND");
     }
@@ -60,7 +60,7 @@ export class ReplayController {
 
   async fetchHistoricalCandles(
     userId: string | undefined,
-    input: { symbol: string; interval: "1m" | "5m"; date: string }
+    input: { strategyId: string; symbol: string; interval: "1m" | "5m"; date: string }
   ) {
     if (!userId) {
       throw new AppError("Unauthorized", 401, "UNAUTHORIZED");
@@ -110,13 +110,14 @@ export async function replayRoutes(app: FastifyInstance) {
         tags: ["Replay"],
         summary: "Stop replay session",
         security: [{ bearerAuth: [] }],
+        body: z.object({ strategyId: z.string().min(1) }),
         response: {
           200: z.any(),
         },
       },
     },
     async (request) => {
-      return replayController.stopReplay(request.user?.id);
+      return replayController.stopReplay(request.user?.id, request.body.strategyId);
     },
   );
 
@@ -128,13 +129,14 @@ export async function replayRoutes(app: FastifyInstance) {
         tags: ["Replay"],
         summary: "Pause replay session",
         security: [{ bearerAuth: [] }],
+        body: z.object({ strategyId: z.string().min(1) }),
         response: {
           200: z.any(),
         },
       },
     },
     async (request) => {
-      return replayController.pauseReplay(request.user?.id);
+      return replayController.pauseReplay(request.user?.id, request.body.strategyId);
     },
   );
 
@@ -146,13 +148,14 @@ export async function replayRoutes(app: FastifyInstance) {
         tags: ["Replay"],
         summary: "Resume replay session",
         security: [{ bearerAuth: [] }],
+        body: z.object({ strategyId: z.string().min(1) }),
         response: {
           200: z.any(),
         },
       },
     },
     async (request) => {
-      return replayController.resumeReplay(request.user?.id);
+      return replayController.resumeReplay(request.user?.id, request.body.strategyId);
     },
   );
 
@@ -164,13 +167,14 @@ export async function replayRoutes(app: FastifyInstance) {
         tags: ["Replay"],
         summary: "Step replay session",
         security: [{ bearerAuth: [] }],
+        body: z.object({ strategyId: z.string().min(1) }),
         response: {
           200: z.any(),
         },
       },
     },
     async (request) => {
-      return replayController.stepReplay(request.user?.id);
+      return replayController.stepReplay(request.user?.id, request.body.strategyId);
     },
   );
 
@@ -182,13 +186,14 @@ export async function replayRoutes(app: FastifyInstance) {
         tags: ["Replay"],
         summary: "Get current replay session",
         security: [{ bearerAuth: [] }],
+        querystring: z.object({ strategyId: z.string().min(1) }),
         response: {
           200: z.any(),
         },
       },
     },
     async (request) => {
-      return replayController.getSession(request.user?.id);
+      return replayController.getSession(request.user?.id, request.query.strategyId);
     },
   );
 
@@ -201,6 +206,7 @@ export async function replayRoutes(app: FastifyInstance) {
         summary: "Fetch historical candles for replay",
         security: [{ bearerAuth: [] }],
         querystring: z.object({
+          strategyId: z.string().min(1),
           symbol: z.string().min(1),
           interval: z.enum(["1m", "5m"]).default("1m"),
           date: z.string().min(1),

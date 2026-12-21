@@ -34,7 +34,6 @@ export interface StrategyTypeConfig {
     logs: any[];
     realtimeConnected: boolean;
     replaySession: any | null;
-    chartHeight?: number;
   }>;
   getSummaryText: (strategy: any) => string;
   buildRulesPayload: (form: any) => any;

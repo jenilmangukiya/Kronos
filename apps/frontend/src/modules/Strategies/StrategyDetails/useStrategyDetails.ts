@@ -291,7 +291,12 @@ export const useStrategyDetails = () => {
     null;
 
   const openPosition = positions.find((pos) => pos.strategyId === id && pos.status === "OPEN");
-  const latestTradeCandleClose = candles.length > 0 ? candles[candles.length - 1]?.close : null;
+  const latestTradeCandleClose =
+    strategy?.strategyType === "STRADDLE_AVERAGING"
+      ? null
+      : candles.length > 0
+        ? candles[candles.length - 1]?.close
+        : null;
   const isUnderlyingSameAsTrade = strategy?.rules?.underlyingToken === strategy?.trade?.token;
 
   const tradeCurrentPrice =

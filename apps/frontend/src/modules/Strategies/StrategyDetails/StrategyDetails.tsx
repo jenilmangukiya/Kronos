@@ -7,7 +7,6 @@ import {
   Briefcase,
   Layers,
   Sliders,
-  LineChart,
   Cpu,
 } from "lucide-react";
 import { useStrategyDetails } from "./useStrategyDetails";
@@ -21,7 +20,6 @@ import { Spinner } from "../../../components/ui/Spinner";
 import { Card } from "../../../components/ui/Card";
 import { Badge } from "../../../components/ui/Badge";
 import { formatCurrency, formatDate } from "../../../utils/format";
-import { CandleChart, PriceLine, ChartMarker, Candle } from "../../../components/charts/CandleChart";
 import {
   formatStrategyType,
   formatRuleType,
@@ -30,7 +28,7 @@ import {
   formatReEntryMode,
 } from "./helpers";
 import { getStrategyTypeConfig } from "../strategyTypes";
-import { parseExpiryDate, getMarkersFromOrders } from "./utils";
+import { parseExpiryDate } from "./utils";
 
 export const StrategyDetails: React.FC = () => {
   const {
@@ -55,9 +53,6 @@ export const StrategyDetails: React.FC = () => {
     isResetLoading,
     isDuplicateLoading,
     candles,
-    isCandlesLoading,
-    isCandlesFetching,
-    candlesError,
     runtimeStatus,
     realtimeConnected,
     isBackendOffline,
@@ -69,17 +64,7 @@ export const StrategyDetails: React.FC = () => {
 
   const [isConfigExpanded, setIsConfigExpanded] = useState(false);
   const [isAdvancedExpanded, setIsAdvancedExpanded] = useState(false);
-  const [showUnderlyingChart, setShowUnderlyingChart] = useState(false);
   const [replaySession, setReplaySession] = useState<any | null>(null);
-
-  const [chartHeight, setChartHeight] = useState(window.innerWidth >= 1024 ? 420 : 300);
-  React.useEffect(() => {
-    const handleResize = () => {
-      setChartHeight(window.innerWidth >= 1024 ? 420 : 300);
-    };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
 
   if (isLoading) {
     return (
@@ -118,125 +103,6 @@ export const StrategyDetails: React.FC = () => {
 
   // Find open position for the strategy
   const openPosition = openPositions[0];
-
-  const isDynamicUnderlying =
-    strategy.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL" ||
-    strategy.strategyType === "STRADDLE_AVERAGING";
-
-  const priceLines: PriceLine[] = [];
-  if (openPosition && !isDynamicUnderlying) {
-    const avgPrice = openPosition.avgPrice;
-    const sideFormatted = formatTradeSide(openPosition.side);
-    const isLong = sideFormatted === "BUY";
-    const stopLossPercent = strategy.risk?.stopLossPercent;
-    const targetPercent = strategy.risk?.targetPercent;
-
-    // 1. Entry Price Line
-    priceLines.push({
-      price: avgPrice,
-      title: "Entry",
-      color: "#3b82f6", // blue-500
-    });
-
-    // 2. Target Price Line
-    if (targetPercent && targetPercent > 0) {
-      const targetPrice = isLong
-        ? avgPrice * (1 + targetPercent / 100)
-        : avgPrice * (1 - targetPercent / 100);
-      priceLines.push({
-        price: targetPrice,
-        title: "Target",
-        color: "#10b981", // emerald-500
-      });
-    }
-
-    // 3. Stop Loss Price Line
-    if (stopLossPercent && stopLossPercent > 0) {
-      const stopLossPrice = isLong
-        ? avgPrice * (1 - stopLossPercent / 100)
-        : avgPrice * (1 + stopLossPercent / 100);
-      priceLines.push({
-        price: stopLossPrice,
-        title: "SL",
-        color: "#ef4444", // red-500
-      });
-    }
-  }
-
-  // Draw Reference, Yesterday, Decision Candle, and Day High/Low lines for HIGH_LOW_BREAKOUT_REVERSAL
-  if (strategy.strategyType === "HIGH_LOW_BREAKOUT_REVERSAL") {
-    const state = (strategy.state || runtimeStatus?.state) as any;
-    if (state) {
-      const linesToAdd: { price: number; title: string; color: string }[] = [];
-
-      const addPriceLine = (price: number | undefined | null, title: string, color: string) => {
-        if (price === undefined || price === null || price <= 0) return;
-        const exists = linesToAdd.some((l) => Math.abs(l.price - price) < 0.01);
-        if (!exists) {
-          linesToAdd.push({ price, title, color });
-        } else {
-          const idx = linesToAdd.findIndex((l) => Math.abs(l.price - price) < 0.01);
-          const existingLine = linesToAdd[idx];
-          if (idx !== -1 && existingLine && !existingLine.title.includes(title)) {
-            existingLine.title = `${existingLine.title} / ${title}`;
-          }
-        }
-      };
-
-      // 1. Yesterday's High / Low
-      const yesterdayHighVal = state.yesterdayHigh || state.putTrack?.yesterdayHigh;
-      const yesterdayLowVal = state.yesterdayLow || state.callTrack?.yesterdayLow;
-
-      if (yesterdayHighVal) {
-        addPriceLine(yesterdayHighVal, "Yest. High", "#f43f5e"); // rose-500
-      } else if (state.putTrack?.referenceHigh && !state.putTrack?.decisionCandleHigh) {
-        addPriceLine(state.putTrack?.referenceHigh, "Yest. High", "#f43f5e");
-      }
-
-      if (yesterdayLowVal) {
-        addPriceLine(yesterdayLowVal, "Yest. Low", "#10b981"); // emerald-500
-      } else if (state.callTrack?.referenceLow && !state.callTrack?.decisionCandleLow) {
-        addPriceLine(state.callTrack?.referenceLow, "Yest. Low", "#10b981");
-      }
-
-      // 2. Reference High / Low (Current Trigger level)
-      if (state.putTrack?.referenceHigh) {
-        addPriceLine(state.putTrack?.referenceHigh, "Ref High", "#f87171"); // red-400
-      }
-      if (state.callTrack?.referenceLow) {
-        addPriceLine(state.callTrack?.referenceLow, "Ref Low", "#4ade80"); // green-400
-      }
-
-      // 3. Decision Candle High / Low (Trade SL)
-      if (state.putTrack?.decisionCandleHigh) {
-        addPriceLine(state.putTrack?.decisionCandleHigh, "Dec. High", "#a855f7"); // purple-500
-      }
-      if (state.callTrack?.decisionCandleLow) {
-        addPriceLine(state.callTrack?.decisionCandleLow, "Dec. Low", "#a855f7"); // purple-500
-      }
-
-      // 4. Current Day's High / Low
-      if (candles && candles.length > 0) {
-        let dayHigh = -Infinity;
-        let dayLow = Infinity;
-        candles.forEach((c) => {
-          if (c.high > dayHigh) dayHigh = c.high;
-          if (c.low < dayLow) dayLow = c.low;
-        });
-        if (dayHigh !== -Infinity && dayHigh > 0) {
-          addPriceLine(dayHigh, "Day High", "#eab308"); // yellow-500
-        }
-        if (dayLow !== Infinity && dayLow > 0) {
-          addPriceLine(dayLow, "Day Low", "#eab308"); // yellow-500
-        }
-      }
-
-      priceLines.push(...linesToAdd);
-    }
-  }
-
-  // Calculate entry/exit markers from filled strategy orders
-  const markers = getMarkersFromOrders(candles, strategyOrders);
 
   // Live Price Calculation & Proximity Warning
   const ltp = watchCurrentPrice;
@@ -325,9 +191,7 @@ export const StrategyDetails: React.FC = () => {
 
   // Option expiry validation check
   const expiryDate = parseExpiryDate(strategy.trade?.expiry);
-  const lastCandle = candles && candles.length > 0 ? candles[candles.length - 1] : null;
-  const lastCandleTime = lastCandle ? Number(lastCandle.time) : null;
-  const currentSessionDate = lastCandleTime ? new Date(lastCandleTime * 1000) : new Date();
+  const currentSessionDate = new Date();
   const isExpiryExpired = expiryDate && expiryDate < currentSessionDate;
 
   // Create collapsible summary description in one line
@@ -443,96 +307,12 @@ export const StrategyDetails: React.FC = () => {
             logs={logs}
             realtimeConnected={realtimeConnected}
             replaySession={replaySession}
-            chartHeight={chartHeight}
           />
-
-          {/* Collapsible Underlying 5m Chart (clearly distinguished from Combined Premium Chart) */}
-          <Card className="border-slate-800 bg-slate-900/30 p-4">
-            <button
-              type="button"
-              onClick={() => setShowUnderlyingChart(!showUnderlyingChart)}
-              className="w-full flex items-center justify-between text-slate-300 hover:text-white transition-colors"
-            >
-              <span className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
-                <LineChart className="h-4 w-4 text-indigo-400" />
-                Underlying {strategy.symbol} 5m Index Chart (Reference Only)
-              </span>
-              {showUnderlyingChart ? (
-                <ChevronUp className="h-4 w-4 text-slate-400" />
-              ) : (
-                <ChevronDown className="h-4 w-4 text-slate-400" />
-              )}
-            </button>
-            {showUnderlyingChart && (
-              <div className="mt-4 pt-3 border-t border-slate-800/70">
-                <CandleChart
-                  candles={candles}
-                  isLoading={isCandlesLoading || (isCandlesFetching && candles.length === 0)}
-                  height={320}
-                  emptyMessage="No underlying candle data available yet"
-                />
-              </div>
-            )}
-          </Card>
         </div>
       ) : (
       <>
-      {/* Main Monitor Grid (Chart at the top, Controls at the bottom) */}
+      {/* Main monitor controls */}
       <div className="flex flex-col gap-6">
-        {/* Top Chart Row */}
-        <div className="w-full">
-          <Card className="border-slate-800 bg-slate-900/40 p-4 flex flex-col">
-            <div className="flex items-center justify-between border-b border-slate-800/80 pb-2 mb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                  <LineChart className="h-4.5 w-4.5 text-indigo-400" />
-                  {(isDynamicUnderlying ? strategy.symbol : (strategy.trade?.symbol || "Strategy"))} 5m Candles
-                </h3>
-                <p className="text-slate-500 text-[10px] mt-0.5">
-                  Refreshing every 30 seconds
-                </p>
-              </div>
-              {isCandlesFetching && (
-                <span className="flex items-center gap-1.5 text-[9px] text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-full border border-blue-500/20 font-semibold uppercase tracking-wider">
-                  <span className="h-1.5 w-1.5 rounded-full bg-blue-400 animate-ping" />
-                  Updating
-                </span>
-              )}
-            </div>
-
-            <div className="flex-grow flex flex-col justify-center min-h-[300px]">
-              {!(isDynamicUnderlying ? strategy.rules?.underlyingToken : strategy.trade?.token) ? (
-                <div className="flex flex-col items-center justify-center h-[300px] border border-slate-800 rounded-xl bg-slate-950/20 text-slate-400 text-xs space-y-2">
-                  <AlertCircle className="h-8 w-8 text-slate-500" />
-                  <span>Select a trade instrument to view candles</span>
-                </div>
-              ) : !strategy.brokerAccountId ? (
-                <div className="flex flex-col items-center justify-center h-[300px] border border-slate-800 rounded-xl bg-slate-950/20 text-slate-400 text-xs space-y-2">
-                  <AlertCircle className="h-8 w-8 text-slate-500" />
-                  <span>Connect broker account to view candles</span>
-                </div>
-              ) : candlesError && !(isCandlesLoading || (isCandlesFetching && candles.length === 0)) ? (
-                <div className="flex flex-col items-center justify-center h-[300px] border border-slate-800 rounded-xl bg-slate-950/20 text-rose-400 text-xs space-y-2">
-                  <AlertCircle className="h-8 w-8 text-rose-500/80" />
-                  <span>Unable to load candle data</span>
-                  <span className="text-[10px] text-slate-500 mt-1 max-w-xs text-center truncate px-4">
-                    {candlesError?.message || String(candlesError)}
-                  </span>
-                </div>
-              ) : (
-                <CandleChart
-                  candles={candles}
-                  isLoading={isCandlesLoading || (isCandlesFetching && candles.length === 0)}
-                  height={chartHeight}
-                  emptyMessage="No candle data available yet"
-                  markers={markers}
-                  priceLines={priceLines}
-                />
-              )}
-            </div>
-          </Card>
-        </div>
-
         {/* Bottom Controls Row */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
           {/* Live Price Card */}

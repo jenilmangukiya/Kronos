@@ -4,7 +4,6 @@ import { Card } from "../../../../../components/ui/Card";
 import { Badge } from "../../../../../components/ui/Badge";
 import { StrategyLogs } from "../../../StrategyDetails/components/StrategyLogs";
 import { StraddleRuntimeStatus } from "./StraddleRuntimeStatus";
-import { StraddlePremiumChart } from "./StraddlePremiumChart";
 import { StraddleTradingLevels } from "./StraddleTradingLevels";
 import { StraddleQuantityProgression } from "./StraddleQuantityProgression";
 import { StraddleEntryHistory } from "./StraddleEntryHistory";
@@ -24,7 +23,6 @@ export interface StraddleAveragingMonitorProps {
   logs: any[];
   realtimeConnected: boolean;
   replaySession: any | null;
-  chartHeight?: number;
 }
 
 export const StraddleAveragingMonitor: React.FC<
@@ -37,7 +35,6 @@ export const StraddleAveragingMonitor: React.FC<
   logs,
   realtimeConnected,
   replaySession,
-  chartHeight = 380,
 }) => {
   const { viewModel, selectedSource, setSelectedSource, hasReplaySession } =
     useStraddleAveragingMonitor({
@@ -108,24 +105,21 @@ export const StraddleAveragingMonitor: React.FC<
       {/* 1. Above-the-fold KPIs, Phase, Metadata & Explanation */}
       <StraddleRuntimeStatus vm={viewModel} />
 
-      {/* 2. Primary Combined Premium Chart */}
-      <StraddlePremiumChart chartModel={viewModel.chart} height={chartHeight} />
-
-      {/* 3. Trading Levels & Quantity Progression */}
+      {/* 2. Trading Levels & Quantity Progression */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         <StraddleTradingLevels vm={viewModel} />
         <StraddleQuantityProgression vm={viewModel} />
       </div>
 
-      {/* 4. Replay Summary (only in Replay view) */}
+      {/* 3. Replay Summary (only in Replay view) */}
       {viewModel.source === "REPLAY" && viewModel.replaySummary && (
         <StraddleReplaySummary summary={viewModel.replaySummary} />
       )}
 
-      {/* 5. Confirmed Entry History */}
+      {/* 4. Confirmed Entry History */}
       <StraddleEntryHistory entries={viewModel.entryHistory} />
 
-      {/* 6. Paired Positions (CE & PE together, no individual leg close action) */}
+      {/* 5. Paired Positions (CE & PE together, no individual leg close action) */}
       <Card className="border-slate-800 bg-slate-950 p-4 space-y-3">
         <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
           <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">

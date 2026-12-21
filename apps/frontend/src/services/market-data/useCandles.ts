@@ -17,7 +17,10 @@ export const useStrategyCandles = (
   const isEnabled = Boolean(
     brokerAccountId &&
     token &&
-    exchange
+    exchange &&
+    // Straddle detail no longer displays the underlying candle chart, and this
+    // underlying series is not a valid fallback price for its option legs.
+    strategy?.strategyType !== "STRADDLE_AVERAGING"
   );
 
   return useQuery<Candle[], AxiosError>({

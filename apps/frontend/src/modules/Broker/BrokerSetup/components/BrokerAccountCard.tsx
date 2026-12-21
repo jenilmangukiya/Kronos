@@ -3,17 +3,21 @@ import { BrokerAccount } from "../../../../services/broker/BrokerService";
 import { Card } from "../../../../components/ui/Card";
 import { Badge } from "../../../../components/ui/Badge";
 import { Button } from "../../../../components/ui/Button";
-import { Shield, ShieldAlert, KeyRound, Calendar } from "lucide-react";
+import { Shield, ShieldAlert, KeyRound, Calendar, Trash2 } from "lucide-react";
 import { formatDate } from "../../../../utils/format";
 
 interface BrokerAccountCardProps {
   account: BrokerAccount;
   onInitiateSession: (id: string) => void;
+  onDisconnect: (id: string) => void;
+  isDisconnecting: boolean;
 }
 
 export const BrokerAccountCard: React.FC<BrokerAccountCardProps> = ({
   account,
   onInitiateSession,
+  onDisconnect,
+  isDisconnecting,
 }) => {
   const isSessionActive = account.hasSession && !account.sessionExpired;
 
@@ -80,6 +84,16 @@ export const BrokerAccountCard: React.FC<BrokerAccountCardProps> = ({
               : "Initialize Session"}
           </Button>
         )}
+        <Button
+          variant="danger"
+          size="sm"
+          className="w-full mt-2"
+          loading={isDisconnecting}
+          onClick={() => onDisconnect(account.id)}
+        >
+          <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+          Remove Account
+        </Button>
       </div>
     </Card>
   );

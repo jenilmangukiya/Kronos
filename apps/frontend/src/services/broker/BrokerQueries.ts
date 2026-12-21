@@ -19,6 +19,7 @@ import {
   CreateSessionRequest,
   CreateSessionResponse,
   startFyersLogin,
+  disconnectBroker,
 } from "./BrokerService";
 
 export const useBrokerAccounts = (
@@ -60,6 +61,9 @@ export const useCreateSession = (
 
 export const useStartFyersLogin = () =>
   useMutation({ mutationFn: startFyersLogin });
+
+export const useDisconnectBroker = () =>
+  useMutation({ mutationFn: disconnectBroker });
 
 export const useBrokerProfile = (
   id: string,

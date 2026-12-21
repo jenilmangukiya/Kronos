@@ -1,6 +1,7 @@
 import { axiosAuth } from "../api/axios";
 import {
   GET_ACCOUNTS,
+  DELETE_BROKER,
   CONNECT_BROKER,
   CREATE_SESSION,
   GET_PROFILE,
@@ -50,6 +51,10 @@ export interface CreateSessionResponse {
 export const getBrokerAccounts = async (): Promise<BrokerAccount[]> => {
   const response = await axiosAuth.get<BrokerAccount[]>(GET_ACCOUNTS);
   return response.data;
+};
+
+export const disconnectBroker = async (id: string): Promise<void> => {
+  await axiosAuth.delete(DELETE_BROKER(id));
 };
 
 export const connectBroker = async (

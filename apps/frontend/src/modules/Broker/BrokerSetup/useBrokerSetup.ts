@@ -7,6 +7,7 @@ import {
   useConnectBroker,
   useCreateSession,
   useStartFyersLogin,
+  useDisconnectBroker,
 } from "../../../services/broker/BrokerQueries";
 import {
   connectBrokerFormSchema,
@@ -22,6 +23,7 @@ export const useBrokerSetup = () => {
   const connectMutation = useConnectBroker();
   const sessionMutation = useCreateSession();
   const fyersLoginMutation = useStartFyersLogin();
+  const disconnectMutation = useDisconnectBroker();
 
   const [activeSessionAccountId, setActiveSessionAccountId] = useState<
     string | null
@@ -121,6 +123,23 @@ export const useBrokerSetup = () => {
     });
   };
 
+  const disconnectAccount = (id: string) => {
+    const account = accounts?.find((item) => item.id === id);
+    if (!account) return;
+    if (!window.confirm(`Remove ${account.broker} account ${account.clientId}? This deletes its saved credentials and session.`)) return;
+
+    disconnectMutation.mutate(id, {
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: ["broker", "accounts"] });
+        queryClient.invalidateQueries({ queryKey: ["broker"] });
+        if (activeSessionAccountId === id) selectAccountForSession(null);
+      },
+      onError: (err: any) => {
+        window.alert(err?.response?.data?.message || err?.message || "Failed to remove broker account");
+      },
+    });
+  };
+
   return {
     accounts,
     isLoadingAccounts,
@@ -138,5 +157,7 @@ export const useBrokerSetup = () => {
     selectAccountForSession,
     startFyersLogin,
     isStartingFyersLogin: fyersLoginMutation.isPending,
+    disconnectAccount,
+    disconnectingAccountId: disconnectMutation.isPending ? disconnectMutation.variables : null,
   };
 };

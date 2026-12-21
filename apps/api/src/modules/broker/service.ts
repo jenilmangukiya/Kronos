@@ -135,6 +135,23 @@ export class BrokerService {
       );
     }
 
+    const runningStrategy = await this.db.strategy.findFirst({
+      where: {
+        userId,
+        brokerAccountId: brokerAccount.id,
+        status: "RUNNING",
+      },
+      select: { id: true, name: true },
+    });
+
+    if (runningStrategy) {
+      throw new AppError(
+        `Stop strategy "${runningStrategy.name}" before disconnecting this broker account`,
+        409,
+        "BROKER_ACCOUNT_IN_USE",
+      );
+    }
+
     await this.db.brokerAccount.delete({
       where: {
         id: brokerAccount.id,

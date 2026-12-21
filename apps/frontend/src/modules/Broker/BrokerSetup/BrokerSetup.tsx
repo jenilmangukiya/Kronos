@@ -24,6 +24,8 @@ export const BrokerSetup: React.FC = () => {
     selectAccountForSession,
     startFyersLogin,
     isStartingFyersLogin,
+    disconnectAccount,
+    disconnectingAccountId,
   } = useBrokerSetup();
 
   return (
@@ -55,6 +57,8 @@ export const BrokerSetup: React.FC = () => {
                   key={acct.id}
                   account={acct}
                   onInitiateSession={selectAccountForSession}
+                  onDisconnect={disconnectAccount}
+                  isDisconnecting={disconnectingAccountId === acct.id}
                 />
               ))}
             </div>

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const connectBrokerFormSchema = z.object({
-  broker: z.enum(["ANGEL_ONE", "KOTAK"]),
+  broker: z.enum(["ANGEL_ONE", "KOTAK", "FYERS"]),
   clientId: z.string().min(1, "Client ID is required"),
   apiKey: z.string().min(1, "API Key is required"),
 });

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const brokerNameSchema = z.enum(["KOTAK", "ANGEL_ONE"]);
+export const brokerNameSchema = z.enum(["KOTAK", "ANGEL_ONE", "FYERS"]);
 
 export const connectBrokerBodySchema = z.object({
   broker: brokerNameSchema,

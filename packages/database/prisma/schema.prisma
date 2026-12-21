@@ -63,9 +63,20 @@ model BrokerAccount {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  @@index([userId])
   @@unique([userId, broker, clientId])
+  @@index([userId])
   @@map("broker_accounts")
+}
+
+model FyersExpiredRequestUsage {
+  id              String   @id @default(cuid())
+  brokerAccountId String   @map("broker_account_id")
+  tradingDate     String   @map("trading_date")
+  usedCount       Int      @default(0) @map("used_count")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@unique([brokerAccountId, tradingDate])
+  @@map("fyers_expired_request_usage")
 }
 
 enum PaperOrderSide {

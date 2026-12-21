@@ -25,6 +25,7 @@ export const envSchema = z.object({
   ANGEL_BASE_URL: z.url(),
   ANGEL_WS_URL: z.url(),
   ANGEL_INSTRUMENT_MASTER_URL: z.url(),
+  FYERS_REDIRECT_URI: z.url().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

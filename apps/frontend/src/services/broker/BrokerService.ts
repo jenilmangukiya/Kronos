@@ -7,11 +7,12 @@ import {
   GET_FUNDS,
   GET_HOLDINGS,
   GET_POSITIONS,
+  FYERS_LOGIN,
 } from "./BrokerApiRoutes";
 
 export interface BrokerAccount {
   id: string;
-  broker: string;
+  broker: "ANGEL_ONE" | "KOTAK" | "FYERS";
   clientId: string;
   hasSession: boolean;
   sessionExpired: boolean;
@@ -21,7 +22,7 @@ export interface BrokerAccount {
 }
 
 export interface ConnectBrokerRequest {
-  broker: "ANGEL_ONE" | "KOTAK";
+  broker: "ANGEL_ONE" | "KOTAK" | "FYERS";
   clientId: string;
   apiKey: string;
 }
@@ -52,9 +53,12 @@ export const getBrokerAccounts = async (): Promise<BrokerAccount[]> => {
 };
 
 export const connectBroker = async (
-  data: ConnectBrokerRequest
+  data: ConnectBrokerRequest,
 ): Promise<ConnectBrokerResponse> => {
-  const response = await axiosAuth.post<ConnectBrokerResponse>(CONNECT_BROKER, data);
+  const response = await axiosAuth.post<ConnectBrokerResponse>(
+    CONNECT_BROKER,
+    data,
+  );
   return response.data;
 };
 
@@ -65,7 +69,17 @@ export const createSession = async ({
   id: string;
   data: CreateSessionRequest;
 }): Promise<CreateSessionResponse> => {
-  const response = await axiosAuth.post<CreateSessionResponse>(CREATE_SESSION(id), data);
+  const response = await axiosAuth.post<CreateSessionResponse>(
+    CREATE_SESSION(id),
+    data,
+  );
+  return response.data;
+};
+
+export const startFyersLogin = async (
+  id: string,
+): Promise<{ loginUrl: string }> => {
+  const response = await axiosAuth.post<{ loginUrl: string }>(FYERS_LOGIN(id));
   return response.data;
 };
 

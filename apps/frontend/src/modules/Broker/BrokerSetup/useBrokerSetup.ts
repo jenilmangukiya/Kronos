@@ -6,6 +6,7 @@ import {
   useBrokerAccounts,
   useConnectBroker,
   useCreateSession,
+  useStartFyersLogin,
 } from "../../../services/broker/BrokerQueries";
 import {
   connectBrokerFormSchema,
@@ -20,8 +21,11 @@ export const useBrokerSetup = () => {
   const { data: accounts, isLoading: isLoadingAccounts } = useBrokerAccounts();
   const connectMutation = useConnectBroker();
   const sessionMutation = useCreateSession();
+  const fyersLoginMutation = useStartFyersLogin();
 
-  const [activeSessionAccountId, setActiveSessionAccountId] = useState<string | null>(null);
+  const [activeSessionAccountId, setActiveSessionAccountId] = useState<
+    string | null
+  >(null);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
 
@@ -43,7 +47,10 @@ export const useBrokerSetup = () => {
         connectForm.reset(INITIAL_CONNECT_VALUES);
       },
       onError: (err: any) => {
-        const msg = err?.response?.data?.message || err?.message || "Failed to connect broker";
+        const msg =
+          err?.response?.data?.message ||
+          err?.message ||
+          "Failed to connect broker";
         setConnectError(msg);
       },
     });
@@ -64,10 +71,13 @@ export const useBrokerSetup = () => {
           setActiveSessionAccountId(null);
         },
         onError: (err: any) => {
-          const msg = err?.response?.data?.message || err?.message || "Failed to create session";
+          const msg =
+            err?.response?.data?.message ||
+            err?.message ||
+            "Failed to create session";
           setSessionError(msg);
         },
-      }
+      },
     );
   };
 
@@ -75,6 +85,40 @@ export const useBrokerSetup = () => {
     setActiveSessionAccountId(id);
     setSessionError(null);
     sessionForm.reset(INITIAL_SESSION_VALUES);
+  };
+
+  const startFyersLogin = (id: string) => {
+    setSessionError(null);
+    const popup = window.open(
+      "about:blank",
+      "fyers-login",
+      "popup,width=520,height=720",
+    );
+    if (!popup) {
+      setSessionError(
+        "The browser blocked the FYERS login popup. Allow popups and try again.",
+      );
+      return;
+    }
+    fyersLoginMutation.mutate(id, {
+      onSuccess: ({ loginUrl }) => {
+        popup.location.href = loginUrl;
+        const timer = window.setInterval(() => {
+          if (popup.closed) {
+            window.clearInterval(timer);
+            queryClient.invalidateQueries({ queryKey: ["broker", "accounts"] });
+          }
+        }, 500);
+      },
+      onError: (err: any) => {
+        popup.close();
+        setSessionError(
+          err?.response?.data?.message ||
+            err?.message ||
+            "Could not start FYERS login",
+        );
+      },
+    });
   };
 
   return {
@@ -92,5 +136,7 @@ export const useBrokerSetup = () => {
     sessionErrors: sessionForm.formState.errors,
     isCreatingSession: sessionMutation.isPending,
     selectAccountForSession,
+    startFyersLogin,
+    isStartingFyersLogin: fyersLoginMutation.isPending,
   };
 };

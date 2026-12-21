@@ -5,12 +5,19 @@ import type { ConnectBrokerInput, CreateBrokerSessionInput } from "./types.js";
 
 import { AngelClient } from "./clients/angel.client.js";
 import { KotakClient } from "./clients/kotak.client.js";
+import { randomBytes } from "node:crypto";
+import { fyersHistoricalProvider } from "./clients/fyers-historical.provider.js";
+
+const fyersLoginStates = new Map<
+  string,
+  { brokerAccountId: string; userId: string; expiresAt: number }
+>();
 
 export class BrokerService {
   constructor(private readonly db: FastifyInstance["db"]) {}
 
   async connect(userId: string, input: ConnectBrokerInput) {
-    if (!["KOTAK", "ANGEL_ONE"].includes(input.broker)) {
+    if (!["KOTAK", "ANGEL_ONE", "FYERS"].includes(input.broker)) {
       throw new AppError(
         "Broker is not supported",
         400,
@@ -91,7 +98,10 @@ export class BrokerService {
     });
 
     return accounts.map((account) => {
-      const hasSession = Boolean(account.accessToken && account.feedToken);
+      const hasSession =
+        account.broker === "FYERS"
+          ? Boolean(account.accessToken)
+          : Boolean(account.accessToken && account.feedToken);
 
       const sessionExpired =
         !account.tokenExpiresAt || account.tokenExpiresAt <= new Date();
@@ -220,6 +230,66 @@ export class BrokerService {
       },
     });
     return updatedBrokerAccount;
+  }
+
+  async startFyersLogin(userId: string, brokerAccountId: string) {
+    const account = await this.db.brokerAccount.findFirst({
+      where: { id: brokerAccountId, userId, broker: "FYERS" },
+    });
+    if (!account?.apiKey)
+      throw new AppError(
+        "FYERS App ID and Secret Key are required. Reconnect the FYERS account.",
+        400,
+        "FYERS_CREDENTIALS_MISSING",
+      );
+    const state = randomBytes(24).toString("hex");
+    fyersLoginStates.set(state, {
+      brokerAccountId,
+      userId,
+      expiresAt: Date.now() + 5 * 60 * 1000,
+    });
+    return {
+      loginUrl: fyersHistoricalProvider.createLoginUrl(account.clientId, state),
+    };
+  }
+
+  async completeFyersLogin(params: { state: string; authCode: string }) {
+    const pending = fyersLoginStates.get(params.state);
+    fyersLoginStates.delete(params.state);
+    if (!pending || pending.expiresAt < Date.now())
+      throw new AppError(
+        "FYERS login expired or state did not match. Start login again.",
+        400,
+        "FYERS_OAUTH_STATE_INVALID",
+      );
+    const account = await this.db.brokerAccount.findFirst({
+      where: {
+        id: pending.brokerAccountId,
+        userId: pending.userId,
+        broker: "FYERS",
+      },
+    });
+    if (!account?.apiKey)
+      throw new AppError(
+        "FYERS account was disconnected during login.",
+        404,
+        "FYERS_ACCOUNT_NOT_FOUND",
+      );
+    const session = await fyersHistoricalProvider.exchangeAuthCode(
+      account.clientId,
+      account.apiKey,
+      params.authCode,
+    );
+    await this.db.brokerAccount.update({
+      where: { id: account.id },
+      data: {
+        accessToken: session.accessToken,
+        tokenExpiresAt: session.tokenExpiresAt,
+        refreshToken: null,
+        feedToken: null,
+      },
+    });
+    return "FYERS is connected. You can close this tab and return to Kronos.";
   }
 
   async getProfile(userId: string, brokerAccountId: string) {

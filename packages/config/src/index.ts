@@ -36,6 +36,9 @@ export const config = {
     wsUrl: env.ANGEL_WS_URL,
     instrumentMasterUrl: env.ANGEL_INSTRUMENT_MASTER_URL,
   },
+  fyers: {
+    redirectUri: env.FYERS_REDIRECT_URI,
+  },
 } as const;
 
 export type Config = typeof config;

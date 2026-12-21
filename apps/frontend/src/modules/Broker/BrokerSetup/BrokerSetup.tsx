@@ -22,14 +22,18 @@ export const BrokerSetup: React.FC = () => {
     sessionErrors,
     isCreatingSession,
     selectAccountForSession,
+    startFyersLogin,
+    isStartingFyersLogin,
   } = useBrokerSetup();
 
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight text-white">Broker Setup</h1>
+        <h1 className="text-3xl font-bold tracking-tight text-white">
+          Broker Setup
+        </h1>
         <p className="text-slate-400 text-sm mt-1">
-          Manage your connections and API session keys to stream market data.
+          Manage broker connections and historical replay sessions.
         </p>
       </div>
 
@@ -56,9 +60,12 @@ export const BrokerSetup: React.FC = () => {
             </div>
           ) : (
             <div className="text-center py-12 bg-slate-900/10 rounded-xl border border-dashed border-slate-800/80">
-              <p className="text-slate-400 text-sm font-semibold">No broker accounts linked</p>
+              <p className="text-slate-400 text-sm font-semibold">
+                No broker accounts linked
+              </p>
               <p className="text-xs text-slate-500 mt-1">
-                Fill in the form on the right to link your Angel One developer account.
+                Fill in the form on the right to link your Angel One developer
+                account.
               </p>
             </div>
           )}
@@ -67,12 +74,19 @@ export const BrokerSetup: React.FC = () => {
         <div className="space-y-6">
           {activeSessionAccountId ? (
             <CreateSessionForm
+              broker={
+                accounts?.find(
+                  (account) => account.id === activeSessionAccountId,
+                )?.broker ?? "ANGEL_ONE"
+              }
               register={sessionRegister}
               handleSubmit={sessionHandleSubmit}
               errors={sessionErrors}
               isLoading={isCreatingSession}
               errorMsg={sessionError}
               onCancel={() => selectAccountForSession(null)}
+              onFyersLogin={() => startFyersLogin(activeSessionAccountId)}
+              isStartingFyersLogin={isStartingFyersLogin}
             />
           ) : (
             <ConnectBrokerForm

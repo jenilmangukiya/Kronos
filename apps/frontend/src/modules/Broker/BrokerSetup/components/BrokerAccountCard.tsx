@@ -18,14 +18,23 @@ export const BrokerAccountCard: React.FC<BrokerAccountCardProps> = ({
   const isSessionActive = account.hasSession && !account.sessionExpired;
 
   return (
-    <Card hoverable className="border-slate-800 bg-slate-900/40 relative overflow-hidden flex flex-col justify-between h-full">
+    <Card
+      hoverable
+      className="border-slate-800 bg-slate-900/40 relative overflow-hidden flex flex-col justify-between h-full"
+    >
       <div>
         <div className="flex items-start justify-between mb-4">
           <div>
             <h3 className="text-lg font-bold text-slate-100">
-              {account.broker === "ANGEL_ONE" ? "Angel One" : account.broker}
+              {account.broker === "ANGEL_ONE"
+                ? "Angel One"
+                : account.broker === "FYERS"
+                  ? "FYERS (Historical only)"
+                  : account.broker}
             </h3>
-            <p className="text-xs text-slate-400 font-mono mt-0.5">ID: {account.clientId}</p>
+            <p className="text-xs text-slate-400 font-mono mt-0.5">
+              ID: {account.clientId}
+            </p>
           </div>
 
           <Badge variant={isSessionActive ? "success" : "danger"}>
@@ -41,7 +50,10 @@ export const BrokerAccountCard: React.FC<BrokerAccountCardProps> = ({
           <div className="flex items-center gap-2">
             <Calendar className="h-3.5 w-3.5 text-slate-500" />
             <span>
-              Expires: {account.tokenExpiresAt ? formatDate(account.tokenExpiresAt) : "N/A"}
+              Expires:{" "}
+              {account.tokenExpiresAt
+                ? formatDate(account.tokenExpiresAt)
+                : "N/A"}
             </span>
           </div>
         </div>
@@ -51,7 +63,9 @@ export const BrokerAccountCard: React.FC<BrokerAccountCardProps> = ({
         {isSessionActive ? (
           <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold py-2">
             <Shield className="h-4 w-4" />
-            Ready for execution
+            {account.broker === "FYERS"
+              ? "Historical replay ready"
+              : "Ready for execution"}
           </div>
         ) : (
           <Button
@@ -61,7 +75,9 @@ export const BrokerAccountCard: React.FC<BrokerAccountCardProps> = ({
             onClick={() => onInitiateSession(account.id)}
           >
             <ShieldAlert className="h-3.5 w-3.5 mr-1.5" />
-            Initialize Session
+            {account.broker === "FYERS"
+              ? "Login to FYERS"
+              : "Initialize Session"}
           </Button>
         )}
       </div>

@@ -17,6 +17,9 @@ import {
   historicalReplayCache,
   historicalRequestThrottler,
 } from "./historical-fetch.js";
+import { fyersHistoricalProvider } from "../broker/clients/fyers-historical.provider.js";
+import { resolveFyersHistoricalLotSize } from "./fyers-lot-size.js";
+import { reserveFyersExpiredRequest } from "./fyers-request-quota.js";
 
 function formatReplayTime(timestamp: number | string | null | undefined): string {
   if (!timestamp) return "";
@@ -40,6 +43,25 @@ function updateSessionStats(session: ReplaySession, pnl: number) {
   session.totalPnl = (session.totalPnl ?? 0) + pnl;
   session.maxProfit = Math.max(session.maxProfit ?? 0, pnl);
   session.maxLoss = Math.min(session.maxLoss ?? 0, pnl);
+}
+
+function toFyersExpiryDate(expiry: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(expiry)) return expiry;
+  const match = expiry.toUpperCase().match(/^(\d{2})([A-Z]{3})(\d{4})$/);
+  const months: Record<string, string> = {
+    JAN: "01", FEB: "02", MAR: "03", APR: "04", MAY: "05", JUN: "06",
+    JUL: "07", AUG: "08", SEP: "09", OCT: "10", NOV: "11", DEC: "12",
+  };
+  if (!match || !months[match[2]!]) {
+    throw new AppError(`Unsupported expiry format: ${expiry}`, 400, "REPLAY_EXPIRY_INVALID");
+  }
+  return `${match[3]}-${months[match[2]!]}-${match[1]}`;
+}
+
+function todayIst() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
 }
 
 export class ReplayPaperService {
@@ -489,6 +511,8 @@ export class ReplayService {
         risk: strategy.risk ?? {},
       });
 
+      const angelOptionIdentity = new Map<string, { strike: number; optionType: "CE" | "PE" }>();
+
       await runStraddleReplaySession({
         session,
         config,
@@ -497,23 +521,50 @@ export class ReplayService {
         underlyingCandles: session.candles,
         getOptionContracts: async (params) => {
           const rows = await angelInstrumentProvider.getOptionContracts(params);
-          return rows.map((r) => ({
-            ...r,
-            optionType: r.optionType as "CE" | "PE",
-          }));
+          if (rows.length) return rows.map((r) => {
+            const optionType = r.optionType as "CE" | "PE";
+            angelOptionIdentity.set(r.token, { strike: r.strike, optionType });
+            return { ...r, optionType };
+          });
+          const fyersAccount = await this.app.db.brokerAccount.findFirst({
+            where: { userId: session.userId, broker: "FYERS" },
+          });
+          if (!fyersAccount?.accessToken || !fyersAccount.tokenExpiresAt || fyersAccount.tokenExpiresAt <= new Date()) {
+            throw new AppError("Angel One has no historical contracts for this expiry. Connect FYERS and complete today's login and 2FA to load expired contracts.", 401, "FYERS_SESSION_REQUIRED");
+          }
+          const expiryDate = toFyersExpiryDate(params.expiry);
+          const lotRule = resolveFyersHistoricalLotSize(params.symbol, expiryDate);
+          const contracts = await fyersHistoricalProvider.getOptionContracts({
+            appId: fyersAccount.clientId,
+            accessToken: fyersAccount.accessToken,
+            expiry: expiryDate,
+            replayExpiry: params.expiry,
+          });
+          if (!contracts.length) {
+            throw new AppError(`FYERS returned no expired option contracts for ${params.symbol} expiry ${expiryDate}.`, 404, "FYERS_CONTRACTS_UNAVAILABLE");
+          }
+          return contracts.map((contract) => ({ ...contract, lotSize: lotRule.lotSize }));
         },
-        fetchOptionCandles: async (params) =>
-          this.fetchOptionCandles(
-            session,
-            params.token,
-            params.exchange,
-            params.date,
-            {
+        fetchOptionCandles: async (params) => {
+          try {
+            const angelCandles = await this.fetchOptionCandles(session, params.token, params.exchange, params.date, {
               throwOnError: true,
               expectedGeneration: session.generation,
               contractIdentity: `${selectedExpiry}:${params.token}`,
-            },
-          ),
+            });
+            if (angelCandles.length) return angelCandles;
+          } catch (angelError) {
+            const identity = angelOptionIdentity.get(params.token);
+            if (!identity) throw angelError;
+            const fyersCandles = await this.fetchFyersExpiredCandles(session, selectedExpiry, identity.strike, identity.optionType, params.date);
+            if (fyersCandles.length) {
+              this.app.log.info(`[Replay] FYERS supplied missing expired candles for ${identity.strike}${identity.optionType} after Angel One history was unavailable.`);
+              return fyersCandles;
+            }
+            throw angelError;
+          }
+          return [];
+        },
       });
       return;
     }
@@ -969,6 +1020,26 @@ export class ReplayService {
       return crossSessionCached;
     }
 
+    if (optionToken.startsWith("NSE:")) {
+      const fyersAccount = await this.app.db.brokerAccount.findFirst({
+        where: { userId: session.userId, broker: "FYERS" },
+      });
+      if (!fyersAccount?.accessToken || !fyersAccount.tokenExpiresAt || fyersAccount.tokenExpiresAt <= new Date()) {
+        throw new AppError("FYERS login has expired. Complete FYERS login and 2FA again in Broker Setup.", 401, "FYERS_SESSION_EXPIRED");
+      }
+      const fyersCandles = await fyersHistoricalProvider.getOptionCandles({
+        appId: fyersAccount.clientId,
+        accessToken: fyersAccount.accessToken,
+        symbol: optionToken,
+        date,
+        reserveRequest: () => reserveFyersExpiredRequest(this.app.db, fyersAccount.id, todayIst()),
+      });
+      if (!session.optionCandles) session.optionCandles = new Map();
+      session.optionCandles.set(optionToken, fyersCandles);
+      historicalReplayCache.set(cacheKey, fyersCandles);
+      return fyersCandles;
+    }
+
     const brokerAccount = await this.app.db.brokerAccount.findUnique({
       where: { id: session.brokerAccountId },
     });
@@ -1023,6 +1094,9 @@ export class ReplayService {
       // Successful response with empty data -> genuinely no historical candles (distinct from error)
       if (!Array.isArray(response.data) || response.data.length === 0) {
         this.app.log.warn(`[Replay] Provider returned 0 historical candles for token ${optionToken} on ${date}`);
+        if (options?.throwOnError) {
+          throw new AppError(`Angel One returned no historical option candles for token ${optionToken} on ${date}.`, 404, "ANGEL_OPTION_CANDLES_UNAVAILABLE");
+        }
         return [];
       }
 
@@ -1065,6 +1139,26 @@ export class ReplayService {
       this.app.log.warn(err, `[Replay] Failed to fetch option candles for token ${optionToken}`);
       return [];
     }
+  }
+
+  private async fetchFyersExpiredCandles(session: ReplaySession, expiry: string, strike: number, optionType: "CE" | "PE", date: string) {
+    const account = await this.app.db.brokerAccount.findFirst({ where: { userId: session.userId, broker: "FYERS" } });
+    if (!account?.accessToken || !account.tokenExpiresAt || account.tokenExpiresAt <= new Date()) {
+      throw new AppError("Angel One historical option data is unavailable. Complete today's FYERS login and 2FA to use the expired-data fallback.", 401, "FYERS_SESSION_REQUIRED");
+    }
+    const expiryDate = toFyersExpiryDate(expiry);
+    const contracts = await fyersHistoricalProvider.getOptionContracts({ appId: account.clientId, accessToken: account.accessToken, expiry: expiryDate });
+    const exactContract = contracts.find((contract) => contract.strike === strike && contract.optionType === optionType);
+    if (!exactContract) {
+      throw new AppError(`FYERS did not return the exact ${strike}${optionType} contract for expiry ${expiryDate}; no substitute was selected.`, 404, "FYERS_CONTRACTS_UNAVAILABLE");
+    }
+    return fyersHistoricalProvider.getOptionCandles({
+      appId: account.clientId,
+      accessToken: account.accessToken,
+      symbol: exactContract.symbol,
+      date,
+      reserveRequest: () => reserveFyersExpiredRequest(this.app.db, account.id, todayIst()),
+    });
   }
 }
 

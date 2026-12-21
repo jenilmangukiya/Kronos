@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useBrokerAccounts } from "../../../services/broker/BrokerQueries";
+import { getActiveAngelOneAccount } from "../../../services/broker/brokerAccountUtils";
 import { useCreateStrategy, useGetStrategy, useUpdateStrategy } from "../../../services/strategies/StrategyQueries";
 import { useGetFutures, useOptionExpiries, useOptionChainQuery, useLiveLatestTick } from "../../../services/market-data/MarketDataQueries";
 import { UNDERLYING_TOKENS } from "./constants";
@@ -65,12 +66,7 @@ export const useStrategyCreate = () => {
 
   // Strategy market data and replay history use Angel One. FYERS is only used
   // server-side as a fallback for expired option contracts/candles.
-  const activeAccount = brokerAccounts.find(
-    (acc) =>
-      acc.broker === "ANGEL_ONE" &&
-      acc.hasSession === true &&
-      acc.sessionExpired === false,
-  );
+  const activeAccount = getActiveAngelOneAccount(brokerAccounts);
 
   const brokerAccountId = activeAccount?.id || "";
 

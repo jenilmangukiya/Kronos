@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Play, Square, Terminal, Shield, RefreshCw, Clock, TrendingUp, Coins, Compass, Activity, AlertCircle } from "lucide-react";
 import { axiosAuth } from "../../../../services/api/axios";
 import { useBrokerAccounts } from "../../../../services/broker/BrokerQueries";
+import { getActiveAngelOneAccount } from "../../../../services/broker/brokerAccountUtils";
 import { Card } from "../../../../components/ui/Card";
 import { Badge } from "../../../../components/ui/Badge";
 import { Spinner } from "../../../../components/ui/Spinner";
@@ -59,7 +60,6 @@ export interface ReplaySession {
 
 interface ReplayDevPanelProps {
   strategyId: string;
-  brokerAccountId: string;
   symbol: string;
   strategyType?: string;
   defaultExpiry?: string;
@@ -68,7 +68,6 @@ interface ReplayDevPanelProps {
 
 export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
   strategyId,
-  brokerAccountId,
   symbol,
   strategyType,
   defaultExpiry,
@@ -76,18 +75,13 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
 }) => {
   const { data: brokerAccounts = [], isLoading: isBrokerAccountsLoading } =
     useBrokerAccounts();
-  const replayAccount = brokerAccounts.find(
-    (account) => account.id === brokerAccountId,
-  );
+  const replayAccount = getActiveAngelOneAccount(brokerAccounts);
+  const replayBrokerAccountId = replayAccount?.id ?? "";
   const replayBlockReason = isBrokerAccountsLoading
     ? null
     : !replayAccount
-      ? "The strategy's broker account is unavailable. Edit the strategy and select an active Angel One account."
-      : replayAccount.broker !== "ANGEL_ONE"
-        ? `Replay history currently requires Angel One for underlying candles. This strategy uses ${replayAccount.broker}; edit and save it with an active Angel One account before starting replay.`
-        : !replayAccount.hasSession || replayAccount.sessionExpired
-          ? "The Angel One session is missing or expired. Reconnect Angel One before starting replay."
-          : null;
+      ? "Replay requires an active Angel One session for the underlying index candles. Connect or renew Angel One; FYERS can still provide expired option data when needed."
+      : null;
 
   const getYesterdayDateString = () => {
     const date = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -390,7 +384,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
 
   // Handle Start Replay
   const handleStart = async () => {
-    if (!brokerAccountId || replayBlockReason) {
+    if (!replayBrokerAccountId || replayBlockReason) {
       setError(replayBlockReason || "An active Angel One account is required to start replay.");
       return;
     }
@@ -402,7 +396,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
       // 1. Start Replay Session
       await axiosAuth.post("/replay/start", {
         strategyId,
-        brokerAccountId,
+        brokerAccountId: replayBrokerAccountId,
         speed,
         date,
         expiry: expiry.trim() || undefined,
@@ -769,7 +763,7 @@ export const ReplayDevPanel: React.FC<ReplayDevPanelProps> = ({
           {!isReplayRunning ? (
             <button
               onClick={handleStart}
-              disabled={isLoading || isBrokerAccountsLoading || !brokerAccountId || Boolean(replayBlockReason)}
+              disabled={isLoading || isBrokerAccountsLoading || !replayBrokerAccountId || Boolean(replayBlockReason)}
               className="w-full bg-amber-500 hover:bg-amber-600 active:scale-[0.98] text-slate-950 font-black text-xs py-2.5 rounded-lg flex items-center justify-center gap-2 shadow-lg shadow-amber-500/10 hover:shadow-amber-500/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 uppercase tracking-wider"
             >
               {isLoading ? (

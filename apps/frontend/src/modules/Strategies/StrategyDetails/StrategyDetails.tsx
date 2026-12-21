@@ -763,7 +763,6 @@ export const StrategyDetails: React.FC = () => {
       {import.meta.env.DEV === true && (
         <ReplayDevPanel
           strategyId={strategy.id}
-          brokerAccountId={strategy.brokerAccountId || ""}
           symbol={strategy.symbol}
           strategyType={strategy.strategyType}
           defaultExpiry={strategy.trade?.expiry}

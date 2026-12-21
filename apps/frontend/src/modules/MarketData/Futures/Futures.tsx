@@ -29,9 +29,9 @@ export const Futures: React.FC = () => {
       <div className="max-w-2xl mx-auto mt-12 space-y-6">
         <Card className="border-slate-800 bg-slate-900/40 p-8 text-center">
           <ShieldAlert className="h-12 w-12 text-amber-500 mx-auto mb-4" />
-          <h2 className="text-xl font-bold text-slate-100">No Active Broker Session</h2>
+          <h2 className="text-xl font-bold text-slate-100">No Active Angel One Session</h2>
           <p className="text-slate-400 text-sm mt-2 max-w-md mx-auto">
-            No active broker session found. Please connect Angel and create a session first.
+            Futures market data currently requires an active Angel One session. Please connect Angel One or create a session first.
           </p>
           <div className="mt-6 flex justify-center">
             <Link to="/dashboard/broker">

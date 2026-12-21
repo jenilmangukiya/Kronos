@@ -14,7 +14,12 @@ export const useFutures = () => {
   const { data: accounts, isLoading: isLoadingAccounts } = useBrokerAccounts();
 
   const activeAccount = useMemo(() => {
-    return accounts?.find((acct) => acct.hasSession && !acct.sessionExpired) || null;
+    return accounts?.find(
+      (acct) =>
+        acct.broker === "ANGEL_ONE" &&
+        acct.hasSession &&
+        !acct.sessionExpired,
+    ) || null;
   }, [accounts]);
 
   const brokerAccountId = activeAccount?.id || "";

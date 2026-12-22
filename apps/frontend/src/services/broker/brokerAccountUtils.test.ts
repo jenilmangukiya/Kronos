@@ -17,11 +17,11 @@ const angelAccount: BrokerAccount = {
 const fyersAccount: BrokerAccount = {
   ...angelAccount,
   id: "fyers",
-  broker: "FYERS",
+  broker: "KOTAK",
   clientId: "fyers-client",
 };
 
-test("selects Angel One when FYERS is listed first", () => {
+test("selects Angel One when Kotak is listed first", () => {
   assert.equal(getActiveAngelOneAccount([fyersAccount, angelAccount])?.id, "angel");
 });
 

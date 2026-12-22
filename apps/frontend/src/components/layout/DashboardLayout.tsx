@@ -1,6 +1,6 @@
 import React from "react";
 import { Link, Outlet, useNavigate, useLocation } from "react-router-dom";
-import { LayoutDashboard, Shield, LogOut, User, TrendingUp, Award, Cpu } from "lucide-react";
+import { LayoutDashboard, Shield, LogOut, User, TrendingUp, Award, Cpu, Database } from "lucide-react";
 import { clearTokens } from "../../utils/storage";
 import { useUserProfile } from "../../services/auth/AuthQueries";
 
@@ -17,6 +17,7 @@ export const DashboardLayout: React.FC = () => {
   const navItems = [
     { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
     { label: "Broker Setup", path: "/dashboard/broker", icon: Shield },
+    { label: "Data Providers", path: "/dashboard/data-providers", icon: Database },
     { label: "Futures", path: "/dashboard/futures", icon: TrendingUp },
     { label: "Paper Trading", path: "/dashboard/paper-trading", icon: Award },
     { label: "Strategies", path: "/dashboard/strategies", icon: Cpu },

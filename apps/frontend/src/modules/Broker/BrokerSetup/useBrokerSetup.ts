@@ -6,7 +6,6 @@ import {
   useBrokerAccounts,
   useConnectBroker,
   useCreateSession,
-  useStartFyersLogin,
   useDisconnectBroker,
 } from "../../../services/broker/BrokerQueries";
 import {
@@ -22,7 +21,6 @@ export const useBrokerSetup = () => {
   const { data: accounts, isLoading: isLoadingAccounts } = useBrokerAccounts();
   const connectMutation = useConnectBroker();
   const sessionMutation = useCreateSession();
-  const fyersLoginMutation = useStartFyersLogin();
   const disconnectMutation = useDisconnectBroker();
 
   const [activeSessionAccountId, setActiveSessionAccountId] = useState<
@@ -89,40 +87,6 @@ export const useBrokerSetup = () => {
     sessionForm.reset(INITIAL_SESSION_VALUES);
   };
 
-  const startFyersLogin = (id: string) => {
-    setSessionError(null);
-    const popup = window.open(
-      "about:blank",
-      "fyers-login",
-      "popup,width=520,height=720",
-    );
-    if (!popup) {
-      setSessionError(
-        "The browser blocked the FYERS login popup. Allow popups and try again.",
-      );
-      return;
-    }
-    fyersLoginMutation.mutate(id, {
-      onSuccess: ({ loginUrl }) => {
-        popup.location.href = loginUrl;
-        const timer = window.setInterval(() => {
-          if (popup.closed) {
-            window.clearInterval(timer);
-            queryClient.invalidateQueries({ queryKey: ["broker", "accounts"] });
-          }
-        }, 500);
-      },
-      onError: (err: any) => {
-        popup.close();
-        setSessionError(
-          err?.response?.data?.message ||
-            err?.message ||
-            "Could not start FYERS login",
-        );
-      },
-    });
-  };
-
   const disconnectAccount = (id: string) => {
     const account = accounts?.find((item) => item.id === id);
     if (!account) return;
@@ -155,8 +119,6 @@ export const useBrokerSetup = () => {
     sessionErrors: sessionForm.formState.errors,
     isCreatingSession: sessionMutation.isPending,
     selectAccountForSession,
-    startFyersLogin,
-    isStartingFyersLogin: fyersLoginMutation.isPending,
     disconnectAccount,
     disconnectingAccountId: disconnectMutation.isPending ? disconnectMutation.variables : null,
   };

@@ -8,12 +8,11 @@ import {
   GET_FUNDS,
   GET_HOLDINGS,
   GET_POSITIONS,
-  FYERS_LOGIN,
 } from "./BrokerApiRoutes";
 
 export interface BrokerAccount {
   id: string;
-  broker: "ANGEL_ONE" | "KOTAK" | "FYERS";
+  broker: "ANGEL_ONE" | "KOTAK";
   clientId: string;
   hasSession: boolean;
   sessionExpired: boolean;
@@ -23,7 +22,7 @@ export interface BrokerAccount {
 }
 
 export interface ConnectBrokerRequest {
-  broker: "ANGEL_ONE" | "KOTAK" | "FYERS";
+  broker: "ANGEL_ONE" | "KOTAK";
   clientId: string;
   apiKey: string;
 }
@@ -81,12 +80,7 @@ export const createSession = async ({
   return response.data;
 };
 
-export const startFyersLogin = async (
-  id: string,
-): Promise<{ loginUrl: string }> => {
-  const response = await axiosAuth.post<{ loginUrl: string }>(FYERS_LOGIN(id));
-  return response.data;
-};
+
 
 export const getBrokerProfile = async (id: string): Promise<any> => {
   const response = await axiosAuth.get<any>(GET_PROFILE(id));

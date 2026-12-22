@@ -22,8 +22,6 @@ export const BrokerSetup: React.FC = () => {
     sessionErrors,
     isCreatingSession,
     selectAccountForSession,
-    startFyersLogin,
-    isStartingFyersLogin,
     disconnectAccount,
     disconnectingAccountId,
   } = useBrokerSetup();
@@ -78,19 +76,12 @@ export const BrokerSetup: React.FC = () => {
         <div className="space-y-6">
           {activeSessionAccountId ? (
             <CreateSessionForm
-              broker={
-                accounts?.find(
-                  (account) => account.id === activeSessionAccountId,
-                )?.broker ?? "ANGEL_ONE"
-              }
               register={sessionRegister}
               handleSubmit={sessionHandleSubmit}
               errors={sessionErrors}
               isLoading={isCreatingSession}
               errorMsg={sessionError}
               onCancel={() => selectAccountForSession(null)}
-              onFyersLogin={() => startFyersLogin(activeSessionAccountId)}
-              isStartingFyersLogin={isStartingFyersLogin}
             />
           ) : (
             <ConnectBrokerForm

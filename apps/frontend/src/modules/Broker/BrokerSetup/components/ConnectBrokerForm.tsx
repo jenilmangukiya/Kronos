@@ -25,8 +25,7 @@ export const ConnectBrokerForm: React.FC<ConnectBrokerFormProps> = ({
     <Card className="border-slate-800 bg-slate-900/40 p-6">
       <h3 className="text-lg font-bold text-slate-100 mb-1">Connect Broker</h3>
       <p className="text-xs text-slate-400 mb-6">
-        Link broker credentials. FYERS is used only for expired historical
-        options in replay.
+        Link credentials for a trading broker.
       </p>
 
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -41,7 +40,6 @@ export const ConnectBrokerForm: React.FC<ConnectBrokerFormProps> = ({
           options={[
             { value: "ANGEL_ONE", label: "Angel One (Recommended)" },
             { value: "KOTAK", label: "Kotak Securities" },
-            { value: "FYERS", label: "FYERS (Expired replay data only)" },
           ]}
           error={errors.broker?.message}
           {...register("broker")}

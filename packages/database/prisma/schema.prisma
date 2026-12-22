@@ -23,6 +23,7 @@ model User {
   createdAt      DateTime        @default(now()) @map("created_at")
   updatedAt      DateTime        @updatedAt @map("updated_at")
   brokerAccounts BrokerAccount[]
+  dataProviderAccounts DataProviderAccount[]
 
   @@map("users")
 }
@@ -68,14 +69,43 @@ model BrokerAccount {
   @@map("broker_accounts")
 }
 
+enum DataProviderType {
+  FYERS
+}
+
+model DataProviderAccount {
+  id String @id @default(cuid())
+  provider DataProviderType
+  clientId String @map("client_id")
+  apiKey String @map("api_key")
+  accessToken String? @map("access_token")
+  tokenExpiresAt DateTime? @map("token_expires_at")
+  userId String @map("user_id")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@unique([userId, provider])
+  @@map("data_provider_accounts")
+}
+
+model DataProviderOAuthState {
+  state String @id
+  userId String @map("user_id")
+  dataProviderAccountId String @map("data_provider_account_id")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  @@index([expiresAt])
+  @@map("data_provider_oauth_states")
+}
+
 model FyersExpiredRequestUsage {
   id              String   @id @default(cuid())
-  brokerAccountId String   @map("broker_account_id")
+  dataProviderAccountId String @map("data_provider_account_id")
   tradingDate     String   @map("trading_date")
   usedCount       Int      @default(0) @map("used_count")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  @@unique([brokerAccountId, tradingDate])
+  @@unique([dataProviderAccountId, tradingDate])
   @@map("fyers_expired_request_usage")
 }
 

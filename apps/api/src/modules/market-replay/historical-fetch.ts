@@ -344,6 +344,9 @@ export class BrokerRequestThrottler {
 
 export interface HistoricalCacheKey {
   brokerAccountId: string;
+  source?: string;
+  sourceAccountId?: string;
+  userId?: string;
   exchange: string;
   token: string;
   interval: string;
@@ -381,6 +384,9 @@ export class HistoricalReplayCache {
 
   buildKey(k: HistoricalCacheKey): string {
     return [
+      k.userId ?? "",
+      k.source ?? "ANGEL_ONE",
+      k.sourceAccountId ?? k.brokerAccountId,
       k.brokerAccountId,
       k.exchange,
       k.token,
@@ -422,6 +428,12 @@ export class HistoricalReplayCache {
 
   clear(): void {
     this.store.clear();
+  }
+
+  clearProvider(providerAccountId: string): void {
+    for (const key of this.store.keys()) {
+      if (key.includes(`|FYERS|${providerAccountId}|`)) this.store.delete(key);
+    }
   }
 
   get size(): number {

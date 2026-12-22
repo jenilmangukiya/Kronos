@@ -17,7 +17,7 @@ import {
   historicalReplayCache,
   historicalRequestThrottler,
 } from "./historical-fetch.js";
-import { fyersHistoricalProvider } from "../broker/clients/fyers-historical.provider.js";
+import { fyersHistoricalProvider } from "../data-provider/providers/fyers-historical.provider.js";
 import { resolveFyersHistoricalLotSize } from "./fyers-lot-size.js";
 import { reserveFyersExpiredRequest } from "./fyers-request-quota.js";
 import { assertReplayMarketDataAccount } from "./replay-account.js";
@@ -528,17 +528,13 @@ export class ReplayService {
             angelOptionIdentity.set(r.token, { strike: r.strike, optionType });
             return { ...r, optionType };
           });
-          const fyersAccount = await this.app.db.brokerAccount.findFirst({
-            where: { userId: session.userId, broker: "FYERS" },
-          });
-          if (!fyersAccount?.accessToken || !fyersAccount.tokenExpiresAt || fyersAccount.tokenExpiresAt <= new Date()) {
-            throw new AppError("Angel One has no historical contracts for this expiry. Connect FYERS and complete today's login and 2FA to load expired contracts.", 401, "FYERS_SESSION_REQUIRED");
-          }
+          const fyersAccount = await this.getFyersProviderAccount(session);
           const expiryDate = toFyersExpiryDate(params.expiry);
           const lotRule = resolveFyersHistoricalLotSize(params.symbol, expiryDate);
           const contracts = await fyersHistoricalProvider.getOptionContracts({
+            accountId: fyersAccount.id, userId: session.userId,
             appId: fyersAccount.clientId,
-            accessToken: fyersAccount.accessToken,
+            accessToken: fyersAccount.accessToken!,
             expiry: expiryDate,
             replayExpiry: params.expiry,
           });
@@ -986,8 +982,13 @@ export class ReplayService {
 
     const fromDate = `${date} 09:15`;
     const toDate = `${date} 15:30`;
+    const isFyersToken = optionToken.startsWith("NSE:");
+    const fyersAccount = isFyersToken ? await this.getFyersProviderAccount(session) : null;
     const cacheKey = {
       brokerAccountId: session.brokerAccountId,
+      source: isFyersToken ? "FYERS" : "ANGEL_ONE",
+      sourceAccountId: fyersAccount?.id ?? session.brokerAccountId,
+      userId: session.userId,
       exchange,
       token: optionToken,
       interval: "ONE_MINUTE",
@@ -1005,16 +1006,11 @@ export class ReplayService {
       return crossSessionCached;
     }
 
-    if (optionToken.startsWith("NSE:")) {
-      const fyersAccount = await this.app.db.brokerAccount.findFirst({
-        where: { userId: session.userId, broker: "FYERS" },
-      });
-      if (!fyersAccount?.accessToken || !fyersAccount.tokenExpiresAt || fyersAccount.tokenExpiresAt <= new Date()) {
-        throw new AppError("FYERS login has expired. Complete FYERS login and 2FA again in Broker Setup.", 401, "FYERS_SESSION_EXPIRED");
-      }
+    if (isFyersToken && fyersAccount) {
       const fyersCandles = await fyersHistoricalProvider.getOptionCandles({
+        accountId: fyersAccount.id, userId: session.userId,
         appId: fyersAccount.clientId,
-        accessToken: fyersAccount.accessToken,
+        accessToken: fyersAccount.accessToken!,
         symbol: optionToken,
         date,
         reserveRequest: () => reserveFyersExpiredRequest(this.app.db, fyersAccount.id, todayIst()),
@@ -1127,23 +1123,31 @@ export class ReplayService {
   }
 
   private async fetchFyersExpiredCandles(session: ReplaySession, expiry: string, strike: number, optionType: "CE" | "PE", date: string) {
-    const account = await this.app.db.brokerAccount.findFirst({ where: { userId: session.userId, broker: "FYERS" } });
-    if (!account?.accessToken || !account.tokenExpiresAt || account.tokenExpiresAt <= new Date()) {
-      throw new AppError("Angel One historical option data is unavailable. Complete today's FYERS login and 2FA to use the expired-data fallback.", 401, "FYERS_SESSION_REQUIRED");
-    }
+    const account = await this.getFyersProviderAccount(session);
     const expiryDate = toFyersExpiryDate(expiry);
-    const contracts = await fyersHistoricalProvider.getOptionContracts({ appId: account.clientId, accessToken: account.accessToken, expiry: expiryDate });
+    const contracts = await fyersHistoricalProvider.getOptionContracts({ accountId: account.id, userId: session.userId, appId: account.clientId, accessToken: account.accessToken!, expiry: expiryDate });
     const exactContract = contracts.find((contract) => contract.strike === strike && contract.optionType === optionType);
     if (!exactContract) {
       throw new AppError(`FYERS did not return the exact ${strike}${optionType} contract for expiry ${expiryDate}; no substitute was selected.`, 404, "FYERS_CONTRACTS_UNAVAILABLE");
     }
     return fyersHistoricalProvider.getOptionCandles({
+      accountId: account.id, userId: session.userId,
       appId: account.clientId,
-      accessToken: account.accessToken,
+      accessToken: account.accessToken!,
       symbol: exactContract.symbol,
       date,
       reserveRequest: () => reserveFyersExpiredRequest(this.app.db, account.id, todayIst()),
     });
+  }
+
+  private async getFyersProviderAccount(session: ReplaySession) {
+    const account = session.fyersProviderAccountId
+      ? await this.app.db.dataProviderAccount.findFirst({ where: { id: session.fyersProviderAccountId, userId: session.userId, provider: "FYERS" } })
+      : await this.app.db.dataProviderAccount.findUnique({ where: { userId_provider: { userId: session.userId, provider: "FYERS" } } });
+    if (!account) throw new AppError("FYERS data provider is not connected. Connect FYERS in Data Providers to load this expired replay data.", 401, "FYERS_PROVIDER_REQUIRED");
+    session.fyersProviderAccountId = account.id;
+    if (!account.accessToken || !account.tokenExpiresAt || account.tokenExpiresAt <= new Date()) throw new AppError("FYERS data provider session is missing or expired. Complete FYERS login in Data Providers.", 401, "FYERS_PROVIDER_SESSION_EXPIRED");
+    return account;
   }
 }
 

@@ -6,6 +6,7 @@ import { Login } from "../modules/Auth/Login/Login";
 import { Register } from "../modules/Auth/Register/Register";
 import { DashboardHome } from "../modules/Dashboard/DashboardHome/DashboardHome";
 import { BrokerSetup } from "../modules/Broker/BrokerSetup/BrokerSetup";
+import { DataProviderSetup } from "../modules/DataProvider/DataProviderSetup";
 import { Futures } from "../modules/MarketData/Futures/Futures";
 import { PaperTradingDashboard } from "../modules/PaperTrading/PaperTradingDashboard/PaperTradingDashboard";
 import { StrategyList } from "../modules/Strategies/StrategyList/StrategyList";
@@ -36,6 +37,7 @@ export const AppRouter: React.FC = () => {
         >
           <Route index element={<DashboardHome />} />
           <Route path="broker" element={<BrokerSetup />} />
+          <Route path="data-providers" element={<DataProviderSetup />} />
           <Route path="option-chain" element={<Navigate to="/dashboard" replace />} />
           <Route path="futures" element={<Futures />} />
           <Route path="paper-trading" element={<PaperTradingDashboard />} />

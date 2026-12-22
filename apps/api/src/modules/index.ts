@@ -4,6 +4,7 @@ import { authRoutes } from "./auth/index.js";
 import { healthRoutes } from "./health/routes.js";
 import { usersRoutes } from "./users/routes.js";
 import { brokerRoutes } from "./broker/routes.js";
+import { dataProviderRoutes } from "./data-provider/routes.js";
 import { marketDataRoutes } from "./market-data/routes.js";
 import { paperTradingRoutes } from "./paper-trading/routes.js";
 import { strategyRoutes } from "./strategies/routes.js";
@@ -23,6 +24,7 @@ export async function registerModules(app: FastifyInstance) {
 
   // Broker
   await app.register(brokerRoutes);
+  await app.register(dataProviderRoutes);
 
   // Market Data
   await app.register(marketDataRoutes);

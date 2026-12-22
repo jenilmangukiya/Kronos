@@ -32,9 +32,7 @@ export const BrokerAccountCard: React.FC<BrokerAccountCardProps> = ({
             <h3 className="text-lg font-bold text-slate-100">
               {account.broker === "ANGEL_ONE"
                 ? "Angel One"
-                : account.broker === "FYERS"
-                  ? "FYERS (Historical only)"
-                  : account.broker}
+                : account.broker}
             </h3>
             <p className="text-xs text-slate-400 font-mono mt-0.5">
               ID: {account.clientId}
@@ -67,9 +65,7 @@ export const BrokerAccountCard: React.FC<BrokerAccountCardProps> = ({
         {isSessionActive ? (
           <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold py-2">
             <Shield className="h-4 w-4" />
-            {account.broker === "FYERS"
-              ? "Historical replay ready"
-              : "Ready for execution"}
+            Ready for execution
           </div>
         ) : (
           <Button
@@ -79,9 +75,7 @@ export const BrokerAccountCard: React.FC<BrokerAccountCardProps> = ({
             onClick={() => onInitiateSession(account.id)}
           >
             <ShieldAlert className="h-3.5 w-3.5 mr-1.5" />
-            {account.broker === "FYERS"
-              ? "Login to FYERS"
-              : "Initialize Session"}
+            Initialize Session
           </Button>
         )}
         <Button

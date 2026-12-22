@@ -65,6 +65,8 @@ test("fetches FYERS-returned contract symbols and normalizes only 375 in-session
   try {
     const provider = new FyersHistoricalProvider();
     const contracts = await provider.getOptionContracts({
+      accountId: "account",
+      userId: "user",
       appId: "app",
       accessToken: "token",
       expiry: "2026-12-15",
@@ -82,6 +84,8 @@ test("fetches FYERS-returned contract symbols and normalizes only 375 in-session
       new Response(JSON.stringify(candleResponse("2026-12-11")));
     let reservations = 0;
     const params = {
+      accountId: "account",
+      userId: "user",
       appId: "app",
       accessToken: "token",
       symbol: contracts[0]!.symbol,
@@ -110,6 +114,28 @@ test("fetches FYERS-returned contract symbols and normalizes only 375 in-session
   }
 });
 
+test("does not deduplicate in-flight requests across provider accounts or users", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return new Response(JSON.stringify(candleResponse("2026-12-11")));
+  };
+  try {
+    const provider = new FyersHistoricalProvider();
+    const base = { appId: "app", accessToken: "token", symbol: "NSE:NIFTY26D1525650CE", date: "2026-12-11", reserveRequest: async () => {} };
+    await Promise.all([
+      provider.getOptionCandles({ ...base, accountId: "a", userId: "u" }),
+      provider.getOptionCandles({ ...base, accountId: "b", userId: "u" }),
+      provider.getOptionCandles({ ...base, accountId: "a", userId: "v" }),
+    ]);
+    assert.equal(calls, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("stops on missing, malformed, duplicate, unordered and expired-auth responses", async () => {
   const provider = new FyersHistoricalProvider();
   try {
@@ -117,6 +143,8 @@ test("stops on missing, malformed, duplicate, unordered and expired-auth respons
       new Response(JSON.stringify({ s: "no_data", candles: [] }));
     await assert.rejects(
       provider.getOptionCandles({
+        accountId: "account",
+        userId: "user",
         appId: "a",
         accessToken: "t",
         symbol: "NSE:NIFTY26D1525650CE",
@@ -131,6 +159,8 @@ test("stops on missing, malformed, duplicate, unordered and expired-auth respons
     globalThis.fetch = async () => new Response(JSON.stringify(incomplete));
     await assert.rejects(
       provider.getOptionCandles({
+        accountId: "account",
+        userId: "user",
         appId: "a",
         accessToken: "t",
         symbol: "NSE:NIFTY26D1525650CE",
@@ -145,6 +175,8 @@ test("stops on missing, malformed, duplicate, unordered and expired-auth respons
     globalThis.fetch = async () => new Response(JSON.stringify(duplicate));
     await assert.rejects(
       provider.getOptionCandles({
+        accountId: "account",
+        userId: "user",
         appId: "a",
         accessToken: "t",
         symbol: "NSE:NIFTY26D1525650CE",
@@ -162,6 +194,8 @@ test("stops on missing, malformed, duplicate, unordered and expired-auth respons
     globalThis.fetch = async () => new Response(JSON.stringify(unordered));
     await assert.rejects(
       provider.getOptionCandles({
+        accountId: "account",
+        userId: "user",
         appId: "a",
         accessToken: "t",
         symbol: "NSE:NIFTY26D1525650CE",
@@ -176,6 +210,8 @@ test("stops on missing, malformed, duplicate, unordered and expired-auth respons
     globalThis.fetch = async () => new Response(JSON.stringify(invalid));
     await assert.rejects(
       provider.getOptionCandles({
+        accountId: "account",
+        userId: "user",
         appId: "a",
         accessToken: "t",
         symbol: "NSE:NIFTY26D1525650CE",
@@ -191,6 +227,8 @@ test("stops on missing, malformed, duplicate, unordered and expired-auth respons
       );
     await assert.rejects(
       provider.getOptionContracts({
+        accountId: "account",
+        userId: "user",
         appId: "a",
         accessToken: "expired",
         expiry: "2026-12-15",

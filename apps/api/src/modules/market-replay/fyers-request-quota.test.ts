@@ -8,7 +8,7 @@ function makeStore(initial = 0) {
     fyersExpiredRequestUsage: {
       async upsert() {},
       async updateMany(input: {
-        where: { usedCount: { lt: number } };
+        where: { usedCount: { lt: number }; dataProviderAccountId: string; tradingDate: string };
         data: { usedCount: { increment: number } };
       }) {
         if (usedCount >= input.where.usedCount.lt) return { count: 0 };

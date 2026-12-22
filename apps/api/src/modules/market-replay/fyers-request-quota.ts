@@ -6,17 +6,17 @@ export interface FyersRequestUsageStore {
   fyersExpiredRequestUsage: {
     upsert(input: {
       where: {
-        brokerAccountId_tradingDate: {
-          brokerAccountId: string;
+        dataProviderAccountId_tradingDate: {
+          dataProviderAccountId: string;
           tradingDate: string;
         };
       };
-      create: { brokerAccountId: string; tradingDate: string };
+      create: { dataProviderAccountId: string; tradingDate: string };
       update: Record<string, never>;
     }): Promise<unknown>;
     updateMany(input: {
       where: {
-        brokerAccountId: string;
+        dataProviderAccountId: string;
         tradingDate: string;
         usedCount: { lt: number };
       };
@@ -27,20 +27,20 @@ export interface FyersRequestUsageStore {
 
 export async function reserveFyersExpiredRequest(
   store: FyersRequestUsageStore,
-  brokerAccountId: string,
+  dataProviderAccountId: string,
   tradingDate: string,
 ) {
   const where = {
-    brokerAccountId_tradingDate: { brokerAccountId, tradingDate },
+    dataProviderAccountId_tradingDate: { dataProviderAccountId, tradingDate },
   };
   await store.fyersExpiredRequestUsage.upsert({
     where,
-    create: { brokerAccountId, tradingDate },
+    create: { dataProviderAccountId, tradingDate },
     update: {},
   });
   const reservation = await store.fyersExpiredRequestUsage.updateMany({
     where: {
-      brokerAccountId,
+      dataProviderAccountId,
       tradingDate,
       usedCount: { lt: FYERS_EXPIRED_INTRADAY_DAILY_LIMIT },
     },

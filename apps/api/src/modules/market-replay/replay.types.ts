@@ -37,6 +37,7 @@ export interface ReplaySession {
   userId: string;
   strategyId: string;
   brokerAccountId: string;
+  fyersProviderAccountId?: string;
   isRunning: boolean;
   speed: number;
   currentIndex: number;
